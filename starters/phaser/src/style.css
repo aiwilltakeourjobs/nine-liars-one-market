@@ -1,0 +1,32 @@
+/* No text selection / callouts on long-press (CrazyGames requirement). */
+html,
+body,
+#game,
+#game * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05070f;
+  overscroll-behavior: none;
+}
+#game {
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+#boot-msg {
+  color: #fff;
+  font: 20px system-ui, sans-serif;
+  text-align: center;
+  padding-top: 40vh;
+  margin: 0;
+}

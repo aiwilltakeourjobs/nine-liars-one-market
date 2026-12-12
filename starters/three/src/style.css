@@ -1,0 +1,165 @@
+/* No text selection / callouts on long-press (CrazyGames requirement). */
+html,
+body,
+#stage,
+#stage * {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #9fd3ff;
+  color: #fff;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overscroll-behavior: none;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  font-size: 20px; /* main.js scales this with the window */
+}
+#stage canvas {
+  display: block;
+  touch-action: none;
+}
+#ui {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#ui.ad-hidden {
+  visibility: hidden;
+}
+#ui button {
+  pointer-events: auto;
+}
+.hidden {
+  display: none !important;
+}
+#hud {
+  position: absolute;
+  left: 1em;
+  top: 0.8em;
+  text-shadow: 0 0.08em 0.2em rgba(0, 0, 0, 0.6);
+}
+#hud-level {
+  font-size: 1.5em;
+  font-weight: 800;
+}
+#hud-coins {
+  font-size: 1.1em;
+  color: #ffe066;
+  font-weight: 700;
+}
+#hud-hearts {
+  font-size: 1.3em;
+  color: #ff5470;
+  letter-spacing: 0.1em;
+}
+.topbar {
+  position: absolute;
+  top: 0.8em;
+  right: 0.8em;
+  display: flex;
+  gap: 0.5em;
+  z-index: 2;
+}
+button {
+  font: inherit;
+  color: #fff;
+  border: 0;
+  cursor: pointer;
+  border-radius: 0.6em;
+  touch-action: manipulation;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.icon {
+  width: 2.4em;
+  height: 2.4em;
+  font-weight: 800;
+  background: rgba(15, 23, 42, 0.55);
+}
+.icon.off {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  text-align: center;
+  background: rgba(10, 20, 40, 0.6);
+  pointer-events: auto;
+  padding: 1em;
+  box-sizing: border-box;
+}
+.screen h1 {
+  font-size: 3.6em;
+  margin: 0;
+  color: #ffe066;
+  text-shadow: 0 0.08em 0 #b8860b;
+}
+.screen h2 {
+  font-size: 2.4em;
+  margin: 0;
+}
+.screen p {
+  font-size: 1.1em;
+  margin: 0.2em 0;
+  max-width: 34em;
+}
+.screen .small {
+  font-size: 0.9em;
+  opacity: 0.85;
+  min-height: 1.2em;
+}
+.bar {
+  width: 16em;
+  height: 0.8em;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 0.4em;
+  overflow: hidden;
+}
+#load-bar {
+  width: 0;
+  height: 100%;
+  background: #ffe066;
+}
+.big {
+  font-size: 1.5em;
+  font-weight: 800;
+  padding: 0.6em 2em;
+  background: #23c483;
+  box-shadow: 0 0.2em 0 #12855a;
+}
+.reward {
+  font-size: 1.1em;
+  font-weight: 700;
+  padding: 0.6em 1.4em;
+  background: #7b5cff;
+  box-shadow: 0 0.18em 0 #4b2fc4;
+}
+#env-badge {
+  position: absolute;
+  left: 0.6em;
+  bottom: 0.5em;
+  font-size: 0.65em;
+  opacity: 0.75;
+  font-family: ui-monospace, Menlo, monospace;
+  color: #0b1a33;
+}
