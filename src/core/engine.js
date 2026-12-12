@@ -221,6 +221,8 @@ function makeTrader(id, look, type, goods, isPlayer) {
     cut: 0, // you cut them off until this week
     shamed: 0, // you spread the word: their trade suffers until this week
     known: [], // true things you've heard about them (tips, gossip): they shape the odds you see
+    lane: [], // weeks you saw or heard of them cheating another stall
+    sour: 0, // found your duds: cheats you until this week
     fairRun: 0, // fair deals since their trust last rose
     partner: false, // the Honest, after enough fair deals with you
     lastOffer: '', // what they last offered (no near-identical repeat)
@@ -261,7 +263,22 @@ export function holdValue(st, t) {
 }
 export function netWorth(st, t) {
   const debt = t.isPlayer && st.loan ? st.loan.owe : 0;
-  return Math.round(t.cash + holdValue(st, t) - debt);
+  return Math.round(t.cash + holdValue(st, t) - debt + investedOf(st, t) + lentOf(st, t) - borrowedOf(st, t));
+}
+/** What you paid for upgrades you still own (counted in your worth, not lost). */
+export function investedOf(st, t) {
+  if (!t.isPlayer || !st.perks) return 0;
+  return (st.perks.cartPaid || 0) + (st.perks.counterPaid || 0);
+}
+/** Coins you've lent to rivals and not had back yet (counted as owed to you). */
+export function lentOf(st, t) {
+  if (!t.isPlayer || !st.later) return 0;
+  return st.later.reduce((a, it) => a + (it.kind === 'loanBack' ? it.lent : 0), 0);
+}
+/** Coins a rival owes you. */
+function borrowedOf(st, t) {
+  if (t.isPlayer || !st.later) return 0;
+  return st.later.reduce((a, it) => a + (it.kind === 'loanBack' && it.rival === t.id ? it.lent : 0), 0);
 }
 
 export function feeThisWeek(st, week = st.week) {
@@ -269,10 +286,20 @@ export function feeThisWeek(st, week = st.week) {
   return eventsAt(st, week).some((e) => EVENTS[e].fee) ? base * 2 : base;
 }
 
-/** The guild levy: a share of worth above levyFree x where you started (the leader pays most). */
+/** The guild levy: whoever clearly leads pays a share of their lead over the next stall. */
 export function levyOf(st, t) {
-  const free = (t.startWorth || st.stats.startWorth) * BAL.levyFree;
-  return Math.max(0, Math.round(((t.worth ?? netWorth(st, t)) - free) * BAL.levyRate));
+  if (st.week <= BAL.levyFrom || t.bankrupt) return 0;
+  const w = t.worth ?? netWorth(st, t);
+  const others = alive(st).filter((x) => x !== t).map((x) => x.worth ?? netWorth(st, x));
+  if (!others.length) return 0;
+  const second = Math.max(...others);
+  if (w <= second * BAL.leadBy) return 0;
+  return Math.max(1, Math.round((w - second) * BAL.levyRate));
+}
+/** How far trader t leads the next stall, in coins (0 when not leading). */
+export function leadOf(st, t) {
+  const others = alive(st).filter((x) => x !== t).map((x) => x.worth || 0);
+  return others.length ? Math.max(0, (t.worth || 0) - Math.max(...others)) : 0;
 }
 /** What trader t pays tonight: the stall fee plus their levy. */
 export function feeOf(st, t, week = st.week) {
@@ -371,7 +398,8 @@ export function startWeek(st) {
   if (st.forecast && st.forecast.week === week && week > 1) {
     const actual = st.schedule[week] || null;
     st.fc.total++;
-    const right = st.forecast.shown === actual;
+    // Right if it named what came, or an event that was already on and still is.
+    const right = st.forecast.shown === actual || (!actual && !!st.forecast.shown && eventsAt(st, week).includes(st.forecast.shown));
     if (right) st.fc.right++;
     st.fcMiss = right ? null : { said: st.forecast.shown, came: actual };
     // A miss isn't a lie out of thin air: a weak version of what it promised still blows through.
@@ -407,7 +435,9 @@ export function startWeek(st) {
   const correct = r.chance(rules.forecast);
   let shown = truth;
   if (!correct) {
-    const pool = (rules.events || Object.keys(EVENTS)).filter((id) => id !== truth);
+    // A wrong call never names something already under way (that would read as "no plague" mid-plague).
+    const on = eventsAt(st, week + 1);
+    const pool = (rules.events || Object.keys(EVENTS)).filter((id) => id !== truth && !on.includes(id));
     shown = truth && r.chance(0.5) ? null : r.pick(pool);
   }
   st.forecast = { week: week + 1, shown, correct, sure: rules.forecast, trusted: rules.forecast >= 1 };
@@ -663,11 +693,39 @@ export function openDay(st) {
     else if (t.cash < fee * 2 && (t.worth || 0) >= fee * 5 && p.cash >= fee * 2 && r.chance(BAL.loanChance)) o = loanOffer(st, t, r);
     else if (r.chance(BAL.tipChance) && aliveRivals(st).length > 2) o = tipOffer(st, t, r);
     const lesson = st.level === 1 && st.week === 1 && t.type === 'shark';
-    if (!o) o = buildOffer(st, t, r, { bulk: !early && r.chance(BAL.bulkChance), lesson });
+    const avoid = new Set(st.offers.map((x) => x.give.good));
+    if (!o) o = buildOffer(st, t, r, { bulk: !early && r.chance(BAL.bulkChance), lesson, avoid });
+    if (!o && !early) o = buildOffer(st, t, r, { avoid });
     if (!o && !early) o = buildOffer(st, t, r, {});
     if (o) st.offers.push(o);
   }
+  // Never a dead day: someone always comes by.
+  if (!st.offers.length) {
+    for (const t of r.shuffle(aliveRivals(st).filter((x) => !chosen.includes(x) && !(x.cut > st.week)))) {
+      const o = buildOffer(st, t, r, {}) || buildOffer(st, t, r, { small: true });
+      if (o) {
+        st.offers.push(o);
+        break;
+      }
+    }
+  }
+  // Still nobody (the lane is running dry): a buyer or peddler comes to town instead.
+  if (!st.offers.length && !st.special) {
+    const mine = Object.keys(p.stock).filter((g) => p.stock[g] > 0 && !GOODS[g].unique);
+    const sellable = st.goods.filter((g) => !GOODS[g].unique);
+    st.special = mine.length
+      ? { kind: 'buyer', good: r.pick(mine), left: BAL.specialQty, mult: BAL.specialUp }
+      : { kind: 'peddler', good: r.pick(sellable), left: BAL.specialQty, mult: BAL.specialDown };
+  }
   return st;
+}
+
+/** What t means to do to you this time: soured Echoes and leader-hunting Sharks always cheat. */
+function planOf(st, t, r) {
+  const type = TYPES[t.type];
+  if (t.sour > st.week) return 'cheat';
+  if (type.strat === 'mostly' && isLeader(st)) return 'cheat';
+  return decide(type.strat, t.mem, r.next);
 }
 
 /** A rival short of cash asks to borrow; they pay back with interest in a few weeks (if they mean to). */
@@ -680,7 +738,7 @@ function loanOffer(st, t, r) {
     id: ++st.offerSeq, rival: t.id, kind: 'loan',
     give: { good: COINS, qty: Math.round(amt * (1 + BAL.loanRate)) },
     want: { good: COINS, qty: amt },
-    plan: decide(TYPES[t.type].strat, t.mem, r.next), later: true, tell: false, called: false, answer: null,
+    plan: planOf(st, t, r), later: true, tell: false, called: false, answer: null,
   };
 }
 
@@ -707,6 +765,7 @@ function visitWeight(st, t, tense) {
   } else if (t.trust === -1) w *= 0.5;
   else w *= 1 + 0.15 * t.trust;
   if (type.panics && tense) w *= 2;
+  if (type.strat === 'mostly' && isLeader(st)) w *= BAL.sharkHunt; // Sharks go for the leader
   return w;
 }
 
@@ -719,7 +778,8 @@ export function buildOffer(st, t, r, opts) {
   const type = TYPES[t.type];
   const tense = moodOf(st) === 'tense';
   if (opts.sell) return pitchOffer(st, t, r, opts.sell);
-  const stake = (BAL.dealBase + BAL.dealK * feeFor(rulesOf(st), st.week)) * r.range(0.8, 1.3) * (opts.bulk ? 2 : 1);
+  let stake = (BAL.dealBase + BAL.dealK * feeFor(rulesOf(st), st.week)) * r.range(0.8, 1.3) * (opts.bulk ? 2 : 1);
+  if (opts.small) stake = Math.min(stake, p.cash * 0.8); // a small deal you can afford
 
   // What they ask of you.
   // Not the same deal as last time.
@@ -734,7 +794,7 @@ export function buildOffer(st, t, r, opts) {
     premium = true;
   } else if (have.length && r.chance(opts.give ? 0.7 : 0.5)) {
     want = r.pick(have);
-  } else if (p.cash >= 8) {
+  } else if (p.cash >= (opts.small ? 3 : 8)) {
     want = COINS;
   } else if (have.length) {
     want = r.pick(have);
@@ -767,9 +827,15 @@ export function buildOffer(st, t, r, opts) {
     const lastGive = t.lastOffer.split('>')[0];
     let options = Object.keys(t.stock).filter((g) => t.stock[g] > 0 && g !== want && !GOODS[g].unique && !t.wanted.includes(g));
     if (options.length > 1) options = options.filter((g) => g !== lastGive);
-    const fits = options
+    // Not what someone else already offered today.
+    if (opts.avoid && options.some((g) => !opts.avoid.has(g))) options = options.filter((g) => !opts.avoid.has(g));
+    // Straight traders don't dump a good they know is about to crash on you.
+    if (!['mostly', 'cheat', 'random'].includes(type.strat) && options.some((g) => forecastMult(st, g) > 0.75)) options = options.filter((g) => forecastMult(st, g) > 0.75);
+    let fits = options
       .map((g) => ({ g, q: Math.round(targetValue / priceOf(st, g)) }))
       .filter((x) => x.q >= 1 && x.q <= t.stock[x.g] && x.q <= (opts.bulk ? 28 : 14));
+    // Running low late in the year: they offer what they have left.
+    if (!fits.length && opts.small) fits = options.map((g) => ({ g, q: Math.min(t.stock[g], 14) })).filter((x) => x.q >= 1);
     if (want !== COINS && (r.chance(0.25) || !fits.length) && t.cash >= targetValue + 10) {
       give = COINS;
       giveQty = Math.round(targetValue);
@@ -798,7 +864,7 @@ export function buildOffer(st, t, r, opts) {
     giveQty = Math.round(giveQty * BAL.creditPremium);
   }
   // Level 1, week 1: the Shark always shows its teeth (the lesson).
-  const plan = opts.lesson ? 'cheat' : decide(type.strat, t.mem, r.next);
+  const plan = opts.lesson ? 'cheat' : planOf(st, t, r);
   // How they mean to cheat you, if they do.
   let theirMethod = null;
   let theirSub = null;
@@ -849,9 +915,10 @@ function pitchOffer(st, t, r, sell) {
   const q = Math.min(qty, Math.floor(can / Math.max(1, unit)));
   if (q < 1) return null;
   const coins = Math.round(q * unit);
-  const plan = decide(type.strat, t.mem, r.next);
+  const plan = planOf(st, t, r);
   const tell = plan === 'cheat' ? r.chance(type.tell) : r.chance(type.fidget);
   return {
+    asked: qty, wants,
     id: ++st.offerSeq, rival: t.id, kind: 'pitch',
     give: { good: COINS, qty: coins }, want: { good: g, qty: q },
     plan, theirMethod: plan === 'cheat' ? 'light' : null, theirSub: null, later: false, tell, called: true, answer: null,
@@ -920,8 +987,10 @@ export function isLeader(st) {
 
 /** Per-check chance for one way of cheating. Duds get a chance every week for waterWeeks weeks. */
 function senseChance(st, ty, t, o, m) {
-  const base = senseOf(ty, m) * methodMult(st, t, o, m);
+  let base = senseOf(ty, m) * methodMult(st, t, o, m);
   if (m === 'water') {
+    // Duds turn up when they use the goods, however much they like you.
+    base = senseOf(ty, m) * Math.max(BAL.waterFloor, BAL.trustCatch[clamp(t.trust, -3, 3) + 3]) * laneMult(st, t);
     const week = clamp(base * BAL.waterSense, 0.01, 0.9);
     return 1 - Math.pow(1 - week, BAL.waterWeeks);
   }
@@ -1002,6 +1071,9 @@ export function typeOdds(st, t) {
   return replay(st, t).odds;
 }
 
+/** Nights you saw or heard of t cheating another stall lately. */
+export const laneCount = (st, t) => (t.lane || []).filter((w) => st.week - w <= BAL.laneMemory).length;
+
 /** Replay your record with t against every type: { odds: {type: p}, next: {type: chance they cheat next} }. */
 function planProb(strat, mem) {
   if (strat === 'random') return 0.5;
@@ -1036,9 +1108,15 @@ function replay(st, t) {
     }
     // What you've heard about them (true tips and paid gossip) rules types in or out.
     for (const k of t.known || []) like *= fitsTrait(ty, k) ? 1 : 0.03;
+    // Cheats you saw or heard of in the lane count against them too.
+    const lane = laneCount(st, t);
+    if (lane) like *= Math.pow(BAL.laneRate[type.strat] ?? 0.3, Math.min(lane, 4));
     w[ty] = like;
     sum += like;
-    next[ty] = Math.min(0.97, Math.max(0.03, planProb(type.strat, mem)));
+    let nx = planProb(type.strat, mem);
+    if (t.sour > st.week && ['echo', 'tf2t'].includes(type.strat)) nx = 0.95;
+    if (type.strat === 'mostly' && isLeader(st)) nx = 0.95;
+    next[ty] = Math.min(0.97, Math.max(0.03, nx));
   }
   for (const ty of pool) w[ty] = sum > 0 ? w[ty] / sum : 1 / pool.length;
   if (t.tag && t.tag.ok) {
@@ -1258,7 +1336,10 @@ export function purchase(st, what, rivalId) {
   p.cash -= cost;
   st.stats.bought++;
   if (what === 'forecast') trustForecast(st);
-  else if (what === 'cart' || what === 'counter') st.perks[what] = st.week;
+  else if (what === 'cart' || what === 'counter') {
+    st.perks[what] = st.week;
+    st.perks[`${what}Paid`] = cost;
+  }
   else if (what === 'crier') {
     st.perks.crier = st.week;
     addHeat(st, -BAL.crierHeat);
@@ -1564,7 +1645,7 @@ export function endDay(st) {
   // 3. Fees, fire sales, the loan, bankruptcies.
   for (const t of alive(st)) t.worth = netWorth(st, t); // the levy reads tonight's worth
   const fee = feeOf(st, p);
-  st.ledger.push({ kind: 'fee', fee: feeThisWeek(st), levy: levyOf(st, p) });
+  st.ledger.push({ kind: 'fee', fee: feeThisWeek(st), levy: levyOf(st, p), lead: leadOf(st, p) });
   for (const t of aliveRivals(st)) {
     const f = feeOf(st, t);
     if (t.cash < f) raiseCash(st, t, f - t.cash, BAL.sellSpread);
@@ -1598,6 +1679,10 @@ export function endDay(st) {
     t.worth = netWorth(st, t);
     t.worthHist.push(t.worth);
   }
+  // Lead the market and the Sharks come for you (said once each time you take the lead).
+  const lead = isLeader(st);
+  if (lead && !st.hunted && aliveRivals(st).some((t) => TYPES[t.type].strat === 'mostly')) st.ledger.push({ kind: 'hunted' });
+  st.hunted = lead;
   // A visible moment when your name gets worse.
   const bandAfter = repBand(st.heat);
   if (bandAfter > bandBefore && bandAfter >= 2) st.ledger.push({ kind: 'repDrop', band: bandAfter });
@@ -1653,6 +1738,8 @@ function settleLater(st, r) {
         t.cash += paid;
         t.trust = clamp(t.trust - 2, -3, 3);
         rememberLate(t.mem);
+        // A mirror who finds your duds turns hard on you for weeks.
+        if (['echo', 'tf2t'].includes(TYPES[t.type].strat)) t.sour = st.week + BAL.sourWeeks;
         addHeat(st, BAL.waterHeat + (TYPES[t.type].gossips ? BAL.heatGossip : 0));
         st.watch = st.week + BAL.watchWeeks + 1;
         if (TYPES[t.type].gossips) for (const x of aliveRivals(st)) if (x !== t) x.trust = clamp(x.trust - 1, -3, 3);
@@ -1872,12 +1959,14 @@ function rivalDeals(st, r) {
       remember(mb, seenA, db);
       // Some offscreen cheats leak out as card notes (a tell for you).
       if (da === 'cheat' && db === 'fair') {
-        cheats.push({ a: a.id, b: b.id, caught: aCaught });
-        if (r.chance(0.5)) note(a, aCaught ? `caught cheating ${b.name}` : `cheated ${b.name}`, st.week);
+        const heard = r.chance(0.5);
+        cheats.push({ a: a.id, b: b.id, caught: aCaught, heard });
+        if (heard) note(a, aCaught ? `caught cheating ${b.name}` : `cheated ${b.name}`, st.week);
       }
       if (db === 'cheat' && da === 'fair') {
-        cheats.push({ a: b.id, b: a.id, caught: bCaught });
-        if (r.chance(0.5)) note(b, bCaught ? `caught cheating ${a.name}` : `cheated ${a.name}`, st.week);
+        const heard = r.chance(0.5);
+        cheats.push({ a: b.id, b: a.id, caught: bCaught, heard });
+        if (heard) note(b, bCaught ? `caught cheating ${a.name}` : `cheated ${a.name}`, st.week);
       }
     }
   }
@@ -1892,6 +1981,12 @@ function rivalDeals(st, r) {
       seenPairs.add(k);
       return true;
     });
+    const seen = new Set(uniq.slice(0, n));
+    for (const c of cheats) {
+      if (!c.heard && !seen.has(c)) continue;
+      const a = st.traders[c.a];
+      if (!(a.lane || []).includes(st.week)) a.lane = [...(a.lane || []), st.week].slice(-6); // one mark a night
+    }
     for (const c of uniq.slice(0, n)) {
       const fav = TYPES[st.traders[c.a].type].fav;
       const method = ms.includes(fav) && fav !== 'iou' ? fav : 'light';

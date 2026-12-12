@@ -78,10 +78,11 @@ export const BAL = {
   // Watered down: you keep this share of the promise back and hand over duds
   // instead. Found out a week later (type.nose); caught = repay the duds x waterFine, trust -2.
   waterKeep: 0.35,
-  waterSense: 0.32, // per week, for waterWeeks weeks: the duds can surface any week
+  waterFloor: 0.6, // duds turn up in use: a friendly rival finds them almost as often as anyone
+  waterSense: 0.28, // per week, for waterWeeks weeks: the duds can surface any week
   waterWeeks: 3,
   waterFine: 1.75,
-  waterHeat: 2.5,
+  waterHeat: 1.8,
   // Switcheroo: hand over the same count of a good worth at most swapMax of the promised one.
   swapMax: 0.75,
   // Pay you later: hand over nothing. Always noticed the next night (trust to -3);
@@ -104,9 +105,16 @@ export const BAL = {
   wiseK: 0.08, // each cheat on the same rival makes them sharper (max wiseMax)
   wiseMax: 1.7,
   leaderCatch: 1.15, // the leader (10%+ ahead) gets counted closer
-  // Rubber band: everyone pays a levy on worth above levyFree x their start worth.
-  levyFree: 1.8,
+  // Rubber band: whoever leads by leadBy+ pays levyRate of their lead over the next stall each week.
+  levyFrom: 4,
+  leadBy: 1.1,
   levyRate: 0.02,
+  sharkHunt: 1.3, // Sharks visit the leader this much more (and always cheat them)
+  sourWeeks: 6, // an Echo who finds your duds cheats you this long
+  // Cheats on other stalls you saw or heard of (last laneMemory weeks) shift the odds:
+  // how likely each kind of trader is to cheat another stall.
+  laneMemory: 10,
+  laneRate: { fair: 0.03, cheat: 0.9, mostly: 0.9, random: 0.5, sniffer: 0.5, echo: 0.25, grudge: 0.2, tf2t: 0.15 },
   // Mid-season shake-up at this share of a long level (26+ weeks).
   shakeAt: 0.6,
   // Things to spend coins on (cost = base + k x fee).
@@ -267,17 +275,17 @@ export const EVENTS_L1 = ['rats', 'plague', 'boom', 'wedding', 'catch'];
 // them. fav = their own favourite way to cheat. tell = how often they look
 // shifty when they mean to cheat you; fidget = how often they look shifty anyway.
 export const TYPES = {
-  honest: { name: 'The Honest', blurb: 'Always fair. Often goes broke to Sharks.', strat: 'fair', catch: 0.15, nose: 0.2, eye: 0.25, chase: 0.1, refund: 0.9, fav: 'light', tell: 0, fidget: 0.12, visit: 1, gen: 1.2, forgive: true },
-  shark: { name: 'The Shark', blurb: 'Cheats almost every time. Loves a switcheroo.', strat: 'mostly', catch: 0.5, nose: 0.45, eye: 0.5, chase: 0.9, refund: 0.1, fav: 'swap', tell: 0.55, fidget: 0, visit: 1.3, gen: 1.22, pd: 1.25, extraRounds: 1 },
-  echo: { name: 'The Echo', blurb: 'Mirrors your last move: fair for fair, cheat for cheat. Forgives fast.', strat: 'echo', catch: 0.35, nose: 0.3, eye: 0.35, chase: 0.5, refund: 0.6, fav: 'light', tell: 0.3, fidget: 0.1, visit: 1, gen: 1.2, forgive: true, pd: 0.9 },
-  stonewall: { name: 'The Stonewall', blurb: 'Fair until you cheat once. Then never again.', strat: 'grudge', catch: 0.6, nose: 0.35, eye: 0.6, chase: 0.85, refund: 0.2, fav: 'light', tell: 0.2, fidget: 0.05, visit: 1, gen: 1.2 },
-  sniffer: { name: 'The Sniffer', blurb: 'Tests you early. Cheats you forever if you never hit back. Spots duds.', strat: 'sniffer', catch: 0.8, nose: 0.75, eye: 0.7, chase: 0.6, refund: 0.3, fav: 'water', tell: 0.2, fidget: 0.05, visit: 1, gen: 1.2 },
-  softie: { name: 'The Softie', blurb: 'Only hits back after two cheats in a row.', strat: 'tf2t', catch: 0.3, nose: 0.2, eye: 0.3, chase: 0.15, refund: 0.8, fav: 'light', tell: 0.45, fidget: 0.15, visit: 1, gen: 1.2, forgive: true },
+  honest: { name: 'The Honest', blurb: 'Always fair. Often goes broke to Sharks.', strat: 'fair', catch: 0.15, nose: 0.2, eye: 0.25, chase: 0.1, refund: 0.9, fav: 'light', tell: 0, fidget: 0.17, visit: 1, gen: 1.2, forgive: true },
+  shark: { name: 'The Shark', blurb: 'Cheats almost every time. Loves a switcheroo.', strat: 'mostly', catch: 0.5, nose: 0.45, eye: 0.5, chase: 0.9, refund: 0.1, fav: 'swap', tell: 0.55, fidget: 0.35, visit: 1.3, gen: 1.22, pd: 1.25, extraRounds: 1 },
+  echo: { name: 'The Echo', blurb: 'Mirrors your last move: fair for fair, cheat for cheat. Forgives fast.', strat: 'echo', catch: 0.35, nose: 0.3, eye: 0.35, chase: 0.5, refund: 0.6, fav: 'light', tell: 0.3, fidget: 0.15, visit: 1, gen: 1.2, forgive: true, pd: 0.9 },
+  stonewall: { name: 'The Stonewall', blurb: 'Fair until you cheat once. Then never again.', strat: 'grudge', catch: 0.6, nose: 0.35, eye: 0.6, chase: 0.85, refund: 0.2, fav: 'light', tell: 0.2, fidget: 0.12, visit: 1, gen: 1.2 },
+  sniffer: { name: 'The Sniffer', blurb: 'Tests you early. Cheats you forever if you never hit back. Spots duds.', strat: 'sniffer', catch: 0.8, nose: 0.75, eye: 0.7, chase: 0.6, refund: 0.3, fav: 'water', tell: 0.2, fidget: 0.12, visit: 1, gen: 1.2 },
+  softie: { name: 'The Softie', blurb: 'Only hits back after two cheats in a row.', strat: 'tf2t', catch: 0.3, nose: 0.2, eye: 0.3, chase: 0.15, refund: 0.8, fav: 'light', tell: 0.45, fidget: 0.2, visit: 1, gen: 1.2, forgive: true },
   dice: { name: 'The Dice', blurb: 'Fair or cheat: a coin flip every time.', strat: 'random', catch: 0.25, nose: 0.3, eye: 0.3, chase: 0.4, refund: 0.5, fav: 'iou', tell: 0.5, fidget: 0.25, visit: 1, gen: 1.25, forgive: true },
-  whale: { name: 'The Whale', blurb: 'Fair, rarely visits, overpays big. Barely looks.', strat: 'fair', catch: 0.2, nose: 0.15, eye: 0.15, chase: 0.2, refund: 0.8, fav: 'light', tell: 0, fidget: 0.1, visit: 0.35, gen: 1.6, forgive: true },
-  hoarder: { name: 'The Hoarder', blurb: 'Corners goods before shortages. Hits back if you cheat. Spots duds.', strat: 'echo', catch: 0.5, nose: 0.7, eye: 0.55, chase: 0.5, refund: 0.4, fav: 'water', tell: 0.3, fidget: 0.1, visit: 1, gen: 1.15, hoards: true, forgive: true, pd: 0.8 },
+  whale: { name: 'The Whale', blurb: 'Fair, rarely visits, overpays big. Barely looks.', strat: 'fair', catch: 0.2, nose: 0.15, eye: 0.15, chase: 0.2, refund: 0.8, fav: 'light', tell: 0, fidget: 0.15, visit: 0.35, gen: 1.6, forgive: true },
+  hoarder: { name: 'The Hoarder', blurb: 'Corners goods before shortages. Hits back if you cheat. Spots duds.', strat: 'echo', catch: 0.5, nose: 0.7, eye: 0.55, chase: 0.5, refund: 0.4, fav: 'water', tell: 0.3, fidget: 0.15, visit: 1, gen: 1.15, hoards: true, forgive: true, pd: 0.8 },
   panic: { name: 'The Panic Seller', blurb: 'Fair. Dumps stock cheap on bad news. Sweats a lot.', strat: 'fair', catch: 0.3, nose: 0.2, eye: 0.3, chase: 0.3, refund: 0.7, fav: 'light', tell: 0, fidget: 0.35, visit: 1, gen: 1.15, panics: true, forgive: true },
-  gossip: { name: 'The Gossip', blurb: 'Fair, and tells everyone when you cheat.', strat: 'fair', catch: 0.6, nose: 0.45, eye: 0.6, chase: 0.5, refund: 0.6, fav: 'light', tell: 0, fidget: 0.1, visit: 1, gen: 1.2, gossips: true, forgive: true },
+  gossip: { name: 'The Gossip', blurb: 'Fair, and tells everyone when you cheat.', strat: 'fair', catch: 0.6, nose: 0.45, eye: 0.6, chase: 0.5, refund: 0.6, fav: 'light', tell: 0, fidget: 0.15, visit: 1, gen: 1.2, gossips: true, forgive: true },
 };
 
 /** How sharp a type is against one way of cheating. */
@@ -365,7 +373,7 @@ export const LEVELS = [
   {
     n: 3, title: 'First Year', weeks: 52, rivals: 9, pool: BASE_POOL,
     catalog: CATALOG_10, pick: 5, forecast: 0.85, eventChance: 0.3, visitors: 3,
-    fee: { start: 6, step: 2, every: 4, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'], genBonus: -0.015,
+    fee: { start: 6, step: 2, every: 4, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'], genBonus: -0.008,
   },
   {
     n: 4, title: 'Big Spenders', weeks: 52, rivals: 9, pool: [...BASE_POOL, 'whale', 'panic'],

@@ -91,6 +91,7 @@ export function createScene(svg) {
   let wxKind = 'none';
   let snapNext = false;
   let podiumOn = false;
+  let marks = { lane: [], eye: false, cart: false, counter: false };
   const MOOD_FILL = ['#f1b8ad', '#f1b8ad', '#f3d3a4', '#ece6d6', '#cfe5bd', '#b5dba0', '#b5dba0'];
   const MOOD_MOUTH = ['M-4 4q4 -4 8 0', 'M-4 4q4 -4 8 0', 'M-4 3.5q4 -2 8 0', 'M-4 3h8', 'M-4 2q4 3 8 0', 'M-4.5 1.5q4.5 5 9 0', 'M-4.5 1.5q4.5 5 9 0'];
 
@@ -134,7 +135,8 @@ export function createScene(svg) {
     ground.setAttribute('height', H - g.horizon);
     hills.setAttribute('d', hillPath(g.horizon, 0.06, 3));
     hills2.setAttribute('d', hillPath(g.horizon - H * 0.02, 0.1, 7));
-    laneLine.setAttribute('d', `M0 ${f1(g.rowY[g.rowY.length - 1] + 6)}Q${f1(W / 2)} ${f1(g.rowY[g.rowY.length - 1] + 14)} ${f1(W)} ${f1(g.rowY[g.rowY.length - 1] + 4)}`);
+    const lf = walkFoot(g, (g.stallH * 0.56) / 104);
+    laneLine.setAttribute('d', `M0 ${f1(lf + 2)}Q${f1(W / 2)} ${f1(lf + 10)} ${f1(W)} ${f1(lf)}`);
     placeStars();
     placeClouds();
     rebuildStalls();
@@ -303,6 +305,10 @@ export function createScene(svg) {
         if ((t.history || []).slice(-4).some((x) => x.them === 'cheat')) {
           const xb = el('g', { class: 'recb', transform: `translate(${f1(w * 0.3 - r * 2.1)} ${f1(-h + h * 0.11)}) scale(${f1(r / 10)})` }, grp);
           xb.innerHTML = '<circle r="8.5" class="recb-c"/><path d="M-3.5 -3.5l7 7M3.5 -3.5l-7 7" class="recb-x"/>';
+        } else if (marks.lane.includes(t.id)) {
+          // Known to cheat other stalls: a grey ink tag, so a smile never reads as safe.
+          const lb = el('g', { class: 'laneb', transform: `translate(${f1(w * 0.3 - r * 2.1)} ${f1(-h + h * 0.11)}) scale(${f1(r / 10)})` }, grp);
+          lb.innerHTML = '<title>Cheats other stalls</title><circle r="8.5" class="laneb-c"/><path d="M0 -4.5v5" class="laneb-x"/><circle cy="4" r="1.3" class="laneb-d"/>';
         }
       }
       s.group = grp;
@@ -341,11 +347,27 @@ export function createScene(svg) {
       placeFigure(you);
       const ctr = el('g', { class: 'counter-g' }, yg);
       ctr.innerHTML = counterSvg(yw, yh, 'YOU', Object.keys(me.stock).filter((k) => me.stock[k] > 0));
+      if (marks.cart) {
+        // The bigger cart, parked by your stall.
+        const k = yh / 130;
+        const c = el('g', { class: 'mycart', transform: `translate(${f1(-yw / 2 + 40 * k)} 0) scale(${f1(k)})` }, yg);
+        c.innerHTML = '<title>Your bigger cart</title><path class="cart-box" d="M-34 -30h30l-3 18h-24z"/><path class="ink" fill="none" d="M-4 -30l10 -10M-36 -34h34"/><circle cx="-26" cy="-7" r="7" class="cart-w"/><circle cx="-11" cy="-7" r="7" class="cart-w"/>';
+      }
+      if (marks.counter) {
+        // The hired counter's abacus on your counter.
+        const a = el('g', { class: 'abacus', transform: `translate(${f1(yw * 0.36)} ${f1(-yh * 0.45)}) scale(${f1(yh / 100)})` }, yg);
+        a.innerHTML = '<title>Your hired counter</title><path class="ink" fill="none" d="M-11 0v-20M11 0v-20M-11 -20h22M-11 -13h22M-11 -6h22"/><g class="beads"><circle cx="-6" cy="-13" r="2.4"/><circle cx="-1" cy="-13" r="2.4"/><circle cx="5" cy="-6" r="2.4"/><circle cx="-4" cy="-20" r="2.4"/><circle cx="6" cy="-20" r="2.4"/></g>';
+      }
+      if (marks.eye) {
+        // The lane is watching you.
+        const e = el('g', { class: 'watcheye', transform: `translate(${f1(-yw * 0.38)} ${f1(-yh * 0.98)}) scale(${f1(Math.max(0.8, yh / 90))})` }, yg);
+        e.innerHTML = '<title>The lane is watching you</title><path class="eye-w" d="M-12 0q12 -11 24 0q-12 11 -24 0z"/><circle r="4.2" class="eye-p"/>';
+      }
       if (podiumOn) {
         // A winner's rosette on the counter.
         const pr = Math.max(14, yh * 0.16);
         const pg = el('g', { class: 'rosette', transform: `translate(${f1(yw * 0.34)} ${f1(-yh * 0.3)})` }, yg);
-        pg.innerHTML = `<path d="M${f1(-pr * 0.5)} 0l${f1(-pr * 0.3)} ${f1(pr * 1.6)}l${f1(pr * 0.45)} ${f1(-pr * 0.35)}l${f1(pr * 0.35)} ${f1(pr * 0.45)}zM${f1(pr * 0.5)} 0l${f1(pr * 0.3)} ${f1(pr * 1.6)}l${f1(-pr * 0.45)} ${f1(-pr * 0.35)}l${f1(-pr * 0.35)} ${f1(pr * 0.45)}z" class="ros-tail"/><circle r="${f1(pr)}" class="ros-disc"/><text y="${f1(pr * 0.35)}" font-size="${f1(pr)}" class="ros-t">1st</text>`;
+        pg.innerHTML = `<path d="M${f1(-pr * 0.5)} 0l${f1(-pr * 0.3)} ${f1(pr * 1.6)}l${f1(pr * 0.45)} ${f1(-pr * 0.35)}l${f1(pr * 0.35)} ${f1(pr * 0.45)}zM${f1(pr * 0.5)} 0l${f1(pr * 0.3)} ${f1(pr * 1.6)}l${f1(-pr * 0.45)} ${f1(-pr * 0.35)}l${f1(-pr * 0.35)} ${f1(pr * 0.45)}z" class="ros-tail"/><circle r="${f1(pr)}" class="ros-disc"/><text y="${f1(pr * 0.35)}" font-size="${f1(pr)}" class="ros-t">${podiumOn === 2 ? '2nd' : '1st'}</text>`;
       }
       youStall = { x: W / 2, y: g.youY, w: yw, h: yh };
     }
@@ -379,8 +401,8 @@ export function createScene(svg) {
     const fig = 104 * 0.42; // a figure's width at scale 1, arms in
     const perSide = 2;
     const base = g.youY - 2;
-    const lane = g.rowY[g.rowY.length - 1] + 4; // the front row's foot
-    const tall = Math.min(base - lane, youStall.h * 0.95) / 104;
+    const lane = g.rowY[g.rowY.length - 1] + 8; // a little below the front row's name boards
+    const tall = Math.min(base - lane, youStall.h * 0.78) / 104; // and below your awning
     const scale = Math.max(0.2, Math.min(g.youScale * 0.8, room / (fig * perSide * 1.15), tall));
     const x = W / 2 + side * (youStall.w / 2 + 6 + fig * scale * (0.6 + k * 1.15));
     return { x, y: base, scale };
@@ -389,7 +411,11 @@ export function createScene(svg) {
   /** Where a rival steps down to before crossing: the lane just below their row. */
   function laneSpot(s) {
     const g = geometry();
-    return { x: s.x, y: g.rowY[g.rowY.length - 1] + 6, scale: s.figScale };
+    return { x: s.x, y: walkFoot(g, s.figScale), scale: s.figScale };
+  }
+  /** The lane walkers use: far enough below the front row that a walker's head clears its name boards. */
+  function walkFoot(g, scale) {
+    return g.rowY[g.rowY.length - 1] + 4 + scale * 104;
   }
 
   // -------------------------------------------------------------------------
@@ -589,8 +615,9 @@ export function createScene(svg) {
       snapNext = true;
     },
     /** A winner's rosette on your counter. */
+    /** A rosette on your counter: pass the place (1 or 2), or false to take it down. */
     podium(on) {
-      podiumOn = !!on;
+      podiumOn = on === true ? 1 : on || false;
       rebuildStalls();
     },
     /** Your goods slide from your stall to a visitor; a short delivery shows what's missing. */
@@ -624,7 +651,9 @@ export function createScene(svg) {
         setTimeout(() => miss.remove(), 1400);
       }
     },
-    setTraders(list) {
+    /** Marks in the scene: lane cheaters' tags, the eye on you, your cart and counter. */
+    setTraders(list, m) {
+      if (m) marks = m;
       const before = traders.map((t) => t.id).join();
       traders = list;
       if (before !== list.map((t) => t.id).join()) {

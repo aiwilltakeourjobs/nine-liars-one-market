@@ -10,6 +10,98 @@ node tools/sweep.mjs --configs 150 --n 120      # random search over the tuning 
 
 Runs use fixed seeds, and every bot plays the same seeds, so bot-to-bot differences are paired. Numbers below: **2000 runs per bot per level** (2026-12-12).
 
+## Round 5 (after tester round 3, the final round): fallible tells, duds that bite, a leader who's hunted
+
+What testers asked for:
+- **Risk ignored lane cheats:** the risk badge and the scene left out cheats against other stalls.
+- **Tells were too reliable:** a shifty face meant a cheat almost every time.
+- **Duds were near-free** on warm rivals.
+- **The late game ran dry:** the levy never fired, there were empty days, and nothing targeted the leader.
+
+The changes are in DESIGN.md. New targets:
+- A shifty face on a High card hides a trick that counting finds about 65–75% of the time.
+- A bot that only waters down warm rivals must not beat the smart bot.
+- The levy visibly fires on a big leader.
+- No empty days.
+
+Numbers from `node tools/balance.mjs`, **2000 runs per bot per level** (2026-12-13). The tell, levy and empty-day figures come from 500 runs per level with the smart bot.
+
+### Tuning
+
+| Knob | Round 4 | Round 5 | Why |
+| --- | --- | --- | --- |
+| Guild levy | 2% of worth above 1.8× your start | 2% of your lead over the next stall, when leading by 10%+, from week 5 | Testers never saw the old one; now it fires 20–53% of weeks and gets its own line |
+| Sharks vs the leader | – | visit ×1.3, always cheat you while you lead | Leader-targeting a player can see coming |
+| Duds and warmth | a friendly rival barely noticed (×0.45) | a friendly rival notices at least ×0.6 (`waterFloor`) | Duds turn up in use |
+| Duds per week | 0.32 × nose | 0.28 × nose | Keeps duds in use on everyone else |
+| Duds caught: reputation | +2.5 | +1.8 | Same reason |
+| Echo/Softie who finds duds | trust −2 | trust −2 and cheats you for 6 weeks | "Turns hard on you" |
+| Fidget (shifty when fair) | Shark 0, others 0.05–0.15 | Shark 0.35, others 0.12–0.2 | Tells are fallible |
+| Lane cheats in the odds | – | each night seen or heard of in the last 10 weeks counts against the crooked types | The risk badge uses what rivals do to others |
+| Level 3 `genBonus` | −0.015 | −0.008 | Win rate back to ~50% |
+
+### Results
+
+| Level | smart win / top-2 / bust | smartHonest win | greedy | waterWarm | always cheat | market | Honest survives |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 52% / 76% / 0% | 26% | 48% | – (1 method) | 1% | 9% | 86% |
+| 2 | 53% / 73% / 4% | 30% | 31% | 48% | 0% | 6% | 68% |
+| 3 | 51% / 65% / 15% | 24% | 10% | 39% | 0% | 1% | 48% |
+| 5 | 46% / 56% / 30% | 24% | 7% | 36% | 0% | 1% | 47% |
+| 10 | 45% / 51% / 41% | 26% | 12% | 36% | 0% | 4% | 32% |
+
+- **Watering down warm rivals no longer pays:** `waterWarm` trails `smart` by 5–12 points.
+- **The usual ordering holds:** selective cheating beats never cheating by 19–27 points, always-cheat collapses, and greedy loses in full years.
+
+**Tells** (smart runs, offers before you answer):
+
+| Level | Shifty + High: really cheating | Shifty + High: a count finds it | Any shifty face: cheating | Calm face: cheating |
+| --- | --- | --- | --- | --- |
+| 1 | 86% | 77% | 56% | 18% |
+| 2 | 84% | 65% | 48% | 22% |
+| 3 | 83% | 68% | 45% | 24% |
+| 5 | 86% | 70% | 45% | 21% |
+| 10 | 86% | 70% | 54% | 24% |
+
+Counting a shifty High rival now finds a trick 65–70% of the time from level 2 (77% in level 1, where the Shark is a big share of visits). A shifty face on its own is about a coin flip.
+
+**The late game:**
+
+| Level | Leader at 2/3 loses | Leader by 30%+ loses | You (smart) led and lost | Levy fires (share of weeks) | Weeks with no rival offer* |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 42% | 18% | 20% | 20% | 0% |
+| 2 | 39% | 21% | 29% | 33% | 1% |
+| 3 | 42% | 31% | 39% | 53% | 2% (5% late) |
+| 5 | 43% | 30% | 40% | 45% | 3% (9% late) |
+| 10 | 35% | 24% | 34% | 30% | 4% (12% late) |
+
+\*On those days a buyer or peddler comes to town instead, so a day is never empty. They happen when the surviving rivals have nothing left to trade.
+
+**Each way of cheating** (share of smart's cheats, L3 / L5 / L10):
+
+| Method | Share | Caught |
+| --- | --- | --- |
+| Light sack | 37% / 21% / 24% | 13–15% |
+| Watered down | 27% / 35% / 32% | 16–17% |
+| Switcheroo | 35% / 35% / 38% | 22–24% |
+| Pay you later | – / 8% / 5% | 20–21% |
+
+- No method passes 38% from level 3 on.
+- The single-method bots all win within a few points of each other.
+
+**The risk shown still matches what happens** for every method and band (Low 17–24% caught, Medium 33–42%, High 60–77%).
+
+**Shop:** `smartShop` now matches or beats `smart` (L2 58 vs 53, L3 63 vs 51, L5 48 vs 46, L10 44 vs 45), because upgrades no longer cost worth.
+
+### Known gaps (round 5)
+
+- **Counting:** still slightly net-negative for the bot (`smartNoInspect` +3–9 points). A player who counts only shifty-and-High rivals does better than the bot's rule.
+- **Level 10:** smart goes bust in 41% of runs. It's the top level.
+- **Late empty days in long levels:** they get a town trader, not a rival offer. A rival-funded "restock" would fix it but changes the economy.
+- **Leaders still lose a little more than the target band** when their lead is small.
+
+---
+
 ## Round 4 (after tester round 2): a live late game, a reputation that bites
 
 What testers asked for:

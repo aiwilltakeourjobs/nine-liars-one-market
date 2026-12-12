@@ -5,7 +5,7 @@ import { GOODS, TYPES, BAL, METHODS, levelRules, startUnits, BEATS, LEVELS, meth
 import {
   player, priceOf, bidOf, netWorth, feeThisWeek, offerValue, canCall, aliveRivals, standings, rulesOf, COINS, riskBand, inspectCost, incomingCoins,
   feeSchedule, quote, maxBuy, maxSell, marketLeft, typePool, canTag, tagReward, cheatOptions, shortOdds, refundOdds, repBand, waterKept,
-  methodsOf, shopCost, shopWhyNot, tagCost, isLeader, levyOf, sellOf, laneMult,
+  methodsOf, shopCost, shopWhyNot, tagCost, isLeader, levyOf, sellOf, laneMult, laneCount, investedOf, lentOf,
 } from '../core/engine.js';
 import { goodIcon } from './icons.js';
 import {
@@ -235,7 +235,7 @@ function dawnPage(st, ui) {
       <h3>${f.last ? 'Last week of the year' : 'Forecast for next week'}</h3>
       <p>${esc(f.title)}</p>
       ${f.fx ? `<p class="fx">${esc(f.fx)}</p>` : ''}
-      ${f.last ? '' : `<p class="sure">${f.trusted ? (f.sure >= 1 && !ui.trustedNow ? 'Always right this level' : 'Certain') : `${Math.round(f.sure * 100)}% sure`}${f.record ? ` · <span class="muted">${esc(f.record)}</span>` : ''}</p>`}
+      ${f.last ? '' : `<p class="sure">${f.trusted ? (f.sure >= 1 && !ui.trustedNow ? 'Always right this level' : 'Certain') : esc(f.label)}${f.record ? ` · <span class="muted">${esc(f.record)}</span>` : ''}</p>`}
       ${f.miss ? `<p class="small miss">${esc(f.miss)}</p>` : ''}
       ${moverText}
       ${feesAhead(st)}
@@ -260,7 +260,8 @@ function methodButton(st, o, x) {
   }[x.method];
   return `<button class="mth" data-act="answer" data-how="cheat" data-method="${x.method}" data-id="${o.id}">
     <b>${esc(METHODS[x.method].name)}</b><small>${esc(what)}</small>
-    <small>${x.keep > 0 ? `keep <b>+${x.keep}</b> · ` : ''}<span class="risk ${x.band}">risk ${riskText(t, x.risk)}</span></small>
+    <small class="kp">${x.keep > 0 ? `keep <b>+${x.keep}</b>` : 'keeps nothing extra'}</small>
+    <small><span class="risk ${x.band}">risk ${riskText(t, x.risk)}</span></small>
     <small class="muted">caught: −${x.lose}${x.method === 'water' ? ' (in the next weeks)' : x.method === 'iou' ? ' next week' : ''}</small>
   </button>`;
 }
@@ -295,8 +296,12 @@ function offerCard(st, o, ui) {
     if (o.exposed) {
       const how = {
         light: (() => {
-          const miss = o.give.qty - Math.max(0, Math.min(Math.ceil(o.give.qty * BAL.cheatKeep), o.give.qty - 1));
-          return `${miss} of the ${o.give.qty} ${esc(GOODS[o.give.good]?.name || 'coins')} ${miss === 1 ? "wasn't" : "weren't"} there`;
+          const q = o.give.qty;
+          const miss = q - Math.max(0, Math.min(Math.ceil(q * BAL.cheatKeep), q - 1));
+          const name = esc(GOODS[o.give.good]?.name || 'coins');
+          if (q === 1) return `the 1 ${name} wasn't there`;
+          if (miss === q) return `none of the ${q} ${name} were there`;
+          return `${miss} of the ${q} ${name} ${miss === 1 ? "wasn't" : "weren't"} there`;
         })(),
         water: `the ${esc(GOODS[o.give.good]?.name || 'crate')} was padded with duds`,
         swap: `the crate held something cheaper than ${esc(GOODS[o.give.good]?.name || 'promised')}`,
@@ -314,8 +319,10 @@ function offerCard(st, o, ui) {
     const sh = shortOdds(st, t, o);
     const band = riskBand(sh);
     const burned = t.history.some((h) => h.them === 'cheat' && h.w >= st.week - 6);
-    const tell = !o.tell ? '' : band === 'low' ? ' · <span class="tellchip soft">👀 fidgety, but their record is clean</span>' : ' · <span class="tellchip">👀 looks shifty</span>';
-    suspicion = `<p class="sus small">They might cheat you: <b class="risk ${band}">${riskText(t, sh)}</b>${tell}${burned ? ' · <span class="bad">✗ cheated you lately</span>' : ''}</p>`;
+    const lane = laneCount(st, t);
+    const clean = !burned && !lane;
+    const tell = !o.tell ? '' : band === 'low' && clean ? ' · <span class="tellchip soft">👀 fidgety, but their record is clean</span>' : ' · <span class="tellchip">👀 looks shifty (not always a cheat)</span>';
+    suspicion = `<p class="sus small">They might cheat you: <b class="risk ${band}">${riskText(t, sh)}</b>${tell}${burned ? ' · <span class="bad">✗ cheated you lately</span>' : ''}${lane ? ` · <span class="lanechip">! cheated other stalls${lane > 1 ? ` (${lane} nights)` : ''} lately</span>` : ''}</p>`;
   }
   let act;
   if (o.kind === 'tip' && !o.answer) {
@@ -376,10 +383,18 @@ function offerCard(st, o, ui) {
         <div class="side"><span class="lbl">for your</span><span class="what">${goodIcon(o.want.good)} ${esc(goodName(o.want.good, o.want.qty))}</span><small>worth ${n(v.pay)}</small></div>
       </div>
       <p class="verdict ${verdict.tone}">${esc(verdict.text)}</p>
+      ${o.kind === 'pitch' && !o.answer ? `<p class="why small">${esc(pitchWhy(t, o))}</p>` : ''}
       ${suspicion}
       ${counted}
       ${act}
     </article>`;
+}
+
+/** Why a rival's answer to your pitch is what it is, in one line. */
+function pitchWhy(t, o) {
+  const g = GOODS[o.want.good].name;
+  if (o.asked && o.want.qty < o.asked) return `${t.name} only has the coins for ${o.want.qty} of your ${o.asked} ${g}.`;
+  return o.wants ? `${t.name} needs ${g}, so they pay a little over the market price.` : `${t.name} doesn't need ${g}, so they pay under the market price.`;
 }
 
 function dayPage(st, ui) {
@@ -397,7 +412,7 @@ function dayPage(st, ui) {
   return `
     ${hint(ui, 'offer', `Fair: hand over what you promised. Cheat: hand over less and keep the rest; the button shows how likely they are to notice. No: send them away. Rivals cheat too: count their goods when they look shifty. Deals arrive at night.`)}
     ${cashLine}
-    ${offers || `<article class="card empty"><p>No one came by today.</p><p class="small muted">Call a rival over, or check the Market for a special.</p></article>`}
+    ${offers || `<article class="card empty"><p>The lane is running dry: no rival has a deal for you today.</p><p class="small muted">A trader came to town instead (see below), or call a rival over.</p></article>`}
     <p class="callline">${st.called ? 'You have used this week\'s call.' : callable ? `Want something? <button class="link" data-act="tab" data-tab="rivals">Call a rival over</button> (one a week).` : 'Nobody will answer a call this week.'}</p>
     ${townCard(st)}`;
 }
@@ -451,7 +466,7 @@ function nightPage(st, ui) {
   const storyCard = story
     ? `<article class="card story"><h3>Your worth this week: <span class="${story.total >= 0 ? 'good' : 'bad'}">${signed(story.total)}</span></h3>
       <ul>${story.rows.filter((r) => r.v !== 0).map((r) => `<li><span>${esc(r.label)}</span><b class="${r.v >= 0 ? 'good' : 'bad'}">${signed(r.v)}</b></li>`).join('')}</ul>
-      <p class="small muted">Worth = cash + your goods at what the market pays for them today (selling never lowers it). Prices move each dawn, so a good week can still dip.</p></article>`
+      <p class="small muted">Worth = cash + your goods at what the market pays for them today${investedOf(st, player(st)) ? ` + upgrades at what you paid (${investedOf(st, player(st))})` : ''}${lentOf(st, player(st)) ? ` + coins lent out (${lentOf(st, player(st))})` : ''}. Selling never lowers it. Prices move each dawn, so a good week can still dip.</p></article>`
     : '';
   const max = Math.max(1, ...st.traders.map((x) => x.worth || 0));
   const rows = standings(st)
@@ -529,15 +544,28 @@ export function market(st, ui) {
 
 /** Things to spend coins on: each costs something real. */
 function upgrades(st) {
-  const item = (what, title, body, owned) => {
+  const p = player(st);
+  const me = netWorth(st, p);
+  const others = aliveRivals(st).map((t) => t.worth || 0);
+  const rank = (w) => 1 + others.filter((x) => x > w).length;
+  const item = (what, title, body, owned, spent) => {
     const why = shopWhyNot(st, what);
-    const label = owned ? 'Owned' : why === 'soon' ? `Again in wk ${st.perks.crier + BAL.crierWeeks}` : why === 'clean' ? 'Nothing to hush' : `${shopCost(st, what)} coins`;
-    return `<li><span><b>${title}</b><small>${body}</small></span><button class="buyup" data-act="shop" data-what="${what}" ${why ? 'disabled' : ''}>${label}</button></li>`;
+    const cost = shopCost(st, what);
+    let effect;
+    if (!spent) effect = 'Counted in your worth at what you paid: your rank doesn\'t change.';
+    else {
+      const drop = rank(me - cost) > rank(me);
+      effect = `Spent, not kept: worth −${cost}.${drop ? ` <b class="bad">Drops you to ${ordinal(rank(me - cost))}.</b>` : ''}`;
+    }
+    if (owned) return `<li class="owned"><span><b>${title}</b><small>${body}</small></span><span class="buyup owned" aria-label="Owned">✓ Owned</span></li>`;
+    const short = why === 'cash';
+    const label = why === 'soon' ? `Again in wk ${st.perks.crier + BAL.crierWeeks}` : why === 'clean' ? 'Nothing to hush' : short ? `${cost} coins · need ${cost - p.cash} more` : `Buy · ${cost} coins`;
+    return `<li><span><b>${title}</b><small>${body}</small><small class="eff">${effect}</small></span><button class="buyup${short ? ' short' : why ? '' : ' can'}" data-act="shop" data-what="${what}" ${why ? 'disabled' : ''}>${label}</button></li>`;
   };
   return `<article class="card upgrades"><h3>Spend on your stall</h3><ul>
     ${item('cart', 'A bigger cart', `Market takes ${Math.round((BAL.cartMult - 1) * 100)}% more of each good, and pays you a little better. Rest of the level.`, st.perks.cart)}
     ${item('counter', 'Hire a counter', 'Counting a rival\'s goods costs half and finds more tricks. Rest of the level.', st.perks.counter)}
-    ${item('crier', 'Pay the town crier', `Spread good words about you: reputation gets better by ${BAL.crierHeat}. Once every ${BAL.crierWeeks} weeks.`)}
+    ${item('crier', 'Pay the town crier', `Spread good words about you: reputation gets better by ${BAL.crierHeat}. Once every ${BAL.crierWeeks} weeks.`, false, true)}
   </ul><p class="small muted">Gossip about a rival: on their card in Rivals.</p></article>`;
 }
 
@@ -573,32 +601,39 @@ export function rivalsPage(st, ui) {
       const msg = ui.callMsg && ui.callMsg.id === t.id ? `<p class="small bad">${esc(ui.callMsg.text)}</p>` : '';
       const known = (t.known || []).map((k) => `<li>${esc(traitText(t, k))}</li>`).join('');
       const knownHtml = known && !reveal ? `<p class="small muted">What you know:</p><ul class="rnotes">${known}</ul>` : '';
+      const gw = shopWhyNot(st, 'gossip', t.id);
       const gossip = !t.bankrupt && st.phase !== 'night' && !st.result
-        ? `<button class="link gossip" data-act="shop" data-what="gossip" data-id="${t.id}" ${shopWhyNot(st, 'gossip', t.id) ? 'disabled' : ''}>Buy gossip about ${esc(t.name)} (${shopCost(st, 'gossip')} coins${st.gossipWeek === st.week ? ', once a week' : ''})</button>`
+        ? `<button class="call gossip${gw === 'cash' ? ' short' : ''}" data-act="shop" data-what="gossip" data-id="${t.id}" ${gw ? 'disabled' : ''}>Buy gossip<small>${gw === 'used' ? 'once a week' : gw === 'cash' ? `${shopCost(st, 'gossip')} coins · can't afford` : `${shopCost(st, 'gossip')} coins`}</small></button>`
         : '';
       const mine = Object.keys(player(st).stock).filter((g) => player(st).stock[g] > 0 && !GOODS[g].unique);
+      const guessHtml = tagSection(st, t, ui);
+      const guessBtn = guessHtml.startsWith('<button class="call guess"') ? guessHtml.replace('class="call guess"', 'class="call guess"').replace(/>Guess (.*?)'s type</, '>Guess type<small>right pays coins</small><') : '';
+      const day = !t.bankrupt && st.phase === 'day';
+      const callBtn = day && callable ? `<button class="call${open ? ' on' : ''}" data-act="call-open" data-id="${t.id}" aria-expanded="${open}">Call over<small>${open ? 'pick below' : 'one a week'}</small></button>` : '';
+      const callNote = day && !callable ? `<p class="small muted">${st.called ? 'You have used this week\'s call.' : `${esc(t.name)} won't come when you call.`}</p>` : '';
+      const controls = [guessBtn, gossip, callBtn].join('');
       const pitchBtns = mine.map((g) => {
         const q = Math.min(player(st).stock[g], 8);
         return `<button class="ask sell" data-act="pitch" data-id="${t.id}" data-g="${g}" data-q="${q}">${goodIcon(g)} Offer ${q} ${GOODS[g].name}</button>`;
       }).join('');
+      const askList = day && callable && open
+        ? `<div class="askfor"><p class="small">Ask ${esc(t.name)} for:</p>${goods.map((g) => `<button class="ask" data-act="call" data-id="${t.id}" data-g="${g}">${goodIcon(g)} ${GOODS[g].name} <small>(${t.stock[g]})</small></button>`).join('') || '<p class="small muted">nothing to sell</p>'}
+              ${pitchBtns ? `<p class="small">Or sell them yours (they name a price in coins):</p>${pitchBtns}` : ''}</div>`
+        : '';
       return `
       <article class="card rival${t.bankrupt ? ' out' : ''}">
         <header>${faceSvg(t)} <b>${esc(t.name)}</b> ${moodPill(t)} ${tagChip(t)}
           ${reveal ? `<span class="typecard">${esc(typeName(t))}</span>` : ''}${t.cut > st.week ? `<span class="ribbon">cut off to wk ${t.cut}</span>` : ''}</header>
         ${t.intro && !reveal ? `<p class="intro small">${esc(t.intro)}</p>` : ''}
         ${reveal ? `<p class="small">${esc(TYPES[t.type].blurb)}</p>` : ''}
-        <p class="small">${recordPill(t)} ${t.bankrupt ? `· out in week ${t.outWeek}` : ''}${t.partner ? ' · <b class="good">your partner</b>' : ''}</p>
-        ${tagSection(st, t, ui)}
+        <p class="small">${recordPill(t)} ${t.bankrupt ? `· out in week ${t.outWeek}` : ''}${t.partner ? ' · <b class="good">your partner</b>' : ''}${!t.bankrupt && laneCount(st, t) ? ' · <span class="lanechip">! cheats other stalls</span>' : ''}</p>
+        ${guessHtml && !guessBtn ? guessHtml : ''}
         ${knownHtml}
         ${heard}
-        ${gossip}
         ${msg}
-        ${!t.bankrupt && st.phase === 'day' ? (callable
-          ? open
-            ? `<div class="askfor"><p class="small">Ask ${esc(t.name)} for:</p>${goods.map((g) => `<button class="ask" data-act="call" data-id="${t.id}" data-g="${g}">${goodIcon(g)} ${GOODS[g].name} <small>(${t.stock[g]})</small></button>`).join('') || '<p class="small muted">nothing to sell</p>'}
-              ${pitchBtns ? `<p class="small">Or sell them yours (they name a price in coins):</p>${pitchBtns}` : ''}</div>`
-            : `<button class="call" data-act="call-open" data-id="${t.id}">Call ${esc(t.name)} over</button>`
-          : `<p class="small muted">${st.called ? 'You have used this week\'s call.' : `${esc(t.name)} won't come when you call.`}</p>`) : ''}
+        ${controls ? `<div class="rctl">${controls}</div>` : ''}
+        ${callNote}
+        ${askList}
       </article>`;
     })
     .join('');
@@ -711,8 +746,9 @@ export function resultScreen(st, prog) {
   const canNext = prog.unlocked >= next;
   return `
     <div class="sheet result-sheet ${r.win ? 'win' : 'lose'}">
-      ${r.win ? `<div class="splat" aria-hidden="true">${Array.from({ length: 14 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>` : ''}
+      ${top2 ? `<div class="splat" aria-hidden="true">${Array.from({ length: 24 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div>` : ''}
       <div class="bigstamp ${r.win ? 'win' : top2 ? 'mid' : 'lose'}">${esc(resultTitle(r))}</div>
+      ${top2 ? podiumHtml(st) : ''}
       <p class="kicker">Level ${st.level}: ${esc(rules.title)} · ${r.reason === 'bust' ? `out in week ${r.week}` : `week ${r.week}`}</p>
       <p>${r.win ? (r.reason === 'last' ? 'Every rival packed up before you did.' : `You finished the year with ${n(p.worth)} coins, more than anyone.`) : r.reason === 'bust' ? `Your best week was week ${s.bestWeek} (${n(s.bestWorth)} coins).` : `You finished ${ordinal(r.place)} with ${n(p.worth)} coins.`}</p>
       <p class="unlock">${unlockLine}</p>
@@ -724,6 +760,18 @@ export function resultScreen(st, prog) {
         <button class="big alt" data-act="menu">Menu</button>
       </div>
     </div>`;
+}
+
+/** The top three on a podium: 2nd, 1st, 3rd. */
+function podiumHtml(st) {
+  const top = standings(st).filter((t) => !t.bankrupt).slice(0, 3);
+  const order = [top[1], top[0], top[2]].filter(Boolean);
+  return `<div class="podium" aria-label="Podium">${order
+    .map((t) => {
+      const place = top.indexOf(t) + 1;
+      return `<div class="pod p${place}${t.isPlayer ? ' me' : ''}"><span class="pface">${faceSvg(t, t.isPlayer ? 3 : t.trust)}</span><b>${t.isPlayer ? 'You' : esc(t.name)}</b><span class="block">${ordinal(place)}</span></div>`;
+    })
+    .join('')}</div>`;
 }
 
 export function bustPrompt(st, adOk) {

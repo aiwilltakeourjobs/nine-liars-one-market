@@ -813,14 +813,58 @@ test('guessing a type pays (or costs) on the spot, and never on the last week', 
   assert.ok(!E.canTag(st, E.aliveRivals(st)[2]), 'no guessing on the final week');
 });
 
-test('the guild levy only bites a big lead', () => {
-  const st = dayWith(3, 3);
+test('the guild levy bites whoever clearly leads, on their lead', () => {
+  const st = dayWith(3, 6);
+  st.week = 8;
   const p = E.player(st);
-  p.worth = st.stats.startWorth;
-  assert.equal(E.levyOf(st, p), 0);
-  p.worth = st.stats.startWorth * 4;
-  assert.ok(E.levyOf(st, p) > 0);
+  const top = Math.max(...E.aliveRivals(st).map((t) => (t.worth = 200)));
+  p.worth = top * 1.05;
+  assert.equal(E.levyOf(st, p), 0, 'a narrow lead pays nothing');
+  p.worth = top + 200;
+  assert.equal(E.levyOf(st, p), Math.round(200 * 0.02));
+  assert.equal(E.levyOf(st, E.aliveRivals(st)[0]), 0, 'the trailing stalls pay nothing');
   assert.equal(E.feeOf(st, p), E.feeThisWeek(st) + E.levyOf(st, p));
+  st.week = 3;
+  assert.equal(E.levyOf(st, p), 0, 'not in the first weeks');
+});
+
+test('cheats on other stalls raise the odds a rival cheats you', () => {
+  const st = dayWith(3, 6);
+  const t = E.aliveRivals(st)[0];
+  const o = { rival: t.id, tell: false, give: { good: 'coins', qty: 5 }, want: { good: st.goods[0], qty: 2 } };
+  const before = E.shortOdds(st, t, o);
+  t.lane = [st.week - 1, st.week - 2, st.week - 3];
+  const after = E.shortOdds(st, t, o);
+  assert.ok(after > before + 0.1, `lane cheats should raise the odds (${before} -> ${after})`);
+  assert.ok(E.typeOdds(st, t).honest == null || E.typeOdds(st, t).honest < 0.01);
+});
+
+test('upgrades and loans count in your worth', () => {
+  const st = dayWith(3, 6);
+  const p = E.player(st);
+  p.cash = 2000;
+  const w0 = E.netWorth(st, p);
+  E.purchase(st, 'cart');
+  assert.equal(E.netWorth(st, p), w0, 'the cart is counted at what you paid');
+  st.later.push({ by: 'them', kind: 'loanBack', rival: 1, value: 25, lent: 20, pay: true, due: st.week + 3 });
+  assert.equal(E.netWorth(st, p), w0 + 20, 'a loan out is money owed to you');
+});
+
+test('every day someone comes by', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const st = E.newGame({ level: 3, seed });
+    while (!st.result && st.week < 40) {
+      E.startWeek(st);
+      if (st.result) break;
+      E.openDay(st);
+      const p = E.player(st);
+      const has = p.cash >= 10 || Object.values(p.stock).some((q) => q > 0);
+      if (has) assert.ok(st.offers.length > 0, `seed ${seed} week ${st.week} had no offers`);
+      for (const o of st.offers) E.answer(st, o.id, 'no');
+      E.endDay(st);
+      if (st.pendingBust) E.playerBust(st);
+    }
+  }
 });
 
 test('things to spend on: each costs coins and does what it says', () => {

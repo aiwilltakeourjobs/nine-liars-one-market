@@ -258,6 +258,10 @@ export function createAudio() {
         [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.13, i === 3 ? 0.7 : 0.18, 0.18, 'square'));
         len = 1.1;
         break;
+      case 'second':
+        [392, 523, 659, 784].forEach((f, i) => tone(f, i * 0.14, i === 3 ? 0.55 : 0.16, 0.16, 'triangle'));
+        len = 1.0;
+        break;
       case 'lose':
         [330, 294, 262, 196].forEach((f, i) => tone(f, i * 0.3, 0.4, 0.16));
         len = 1.4;

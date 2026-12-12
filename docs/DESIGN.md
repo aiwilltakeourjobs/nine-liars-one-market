@@ -64,7 +64,7 @@ Offers left unanswered when you tap Next count as No (the Next button says so if
 | Method | From level | What you hand over | Who notices, and when | Caught |
 | --- | --- | --- | --- | --- |
 | **Light sack** | 1 | `min(ceil(q × 0.6), q − 1)` of q | Tonight, at their *count* sense | Half pay for what arrived, trust −1 |
-| **Watered down** | 2 | The full count, but 35% (at least 1) are duds | **Any of the next 3 weeks**, each week at 0.32 × their *nose* | Repay the duds × 1.75 in coins, trust −2, a bigger reputation hit (+2.5) |
+| **Watered down** | 2 | The full count, but 35% (at least 1) are duds | **Any of the next 3 weeks**, each week at 0.28 × their *nose*. Duds turn up in use, so a friendly rival finds them nearly as often as anyone | Repay the duds × 1.75 in coins, trust −2, reputation +1.8. An Echo or Softie who finds them cheats you every time for 6 weeks |
 | **Switcheroo** | 3 | The same count of your cheapest good worth ≤ 75% of the promised one | Tonight, at their *eye* | Half pay for the value that arrived, trust −1 |
 | **Pay you later** | 4 | Nothing ("I'll pay next week") | **Always**, next week. They come to collect at their *chase* rate | Trust −3 either way; collected = pay 1.5 × the value |
 
@@ -76,7 +76,8 @@ Offers left unanswered when you tap Next count as No (the Next button says so if
 ### Rivals cheat you the same ways
 - A rival who means to cheat picks their favourite method (Shark: switcheroo; Sniffer and Hoarder: duds; Dice: debts), or another the level allows. The Shark deals fair with you 1 time in 5, so a shifty Shark isn't a sure thing (between rivals it always bites).
 - From level 4, some coin offers are on **credit** ("pays next week", +15%). A cheat on credit never pays.
-- **Tells:** some types look shifty (👀) when they mean to cheat, and nervous types look shifty anyway. The card shows "They might cheat you: Low under 25%", worked out from your record with them, the tell, and anything you've heard about them (tips and gossip rule types in or out). A shifty look with a clean record reads "fidgety, but their record is clean"; a cheat in the last 6 weeks shows "✗ cheated you lately".
+- **Tells are fallible:** some types look shifty (👀) when they mean to cheat, and every type fidgets sometimes (the Shark 35% of the time even on a fair deal). Over a season about half of shifty looks are real; a shifty face on a High-risk card hides a trick about 7 times in 10 when you count.
+- The card shows "They might cheat you: Low under 25%", worked out from your record with them, the tell, anything you've heard about them (tips and gossip rule types in or out), and **cheats on other stalls**: every night in the last 10 weeks you saw or heard of them cheating someone else pushes the odds towards the crooked types. A cheat in the last 6 weeks shows "✗ cheated you lately"; a lane cheat shows "! cheated other stalls lately", and their stall gets a grey ! tag beside the mood face.
 - **Count their goods** costs `max(3, 0.55 × fee)` and is a gamble: it finds a light sack or a switch 90% of the time and duds 50%. A hired counter halves the cost and adds 15%. It can't check credit.
 
 ### Confronting (night)
@@ -92,17 +93,21 @@ Each cheat of theirs that comes out gives you one choice that night:
 - A number from 0 to 10, shown as Spotless, Clean, Talked about, Shady or Notorious, with an icon in the HUD (and 👁 while the lane is watching you).
 - It rises: +0.5 for a cheat nobody caught (+0.3 for a light sack), +2.5 when caught (+1 more with a Gossip), +2.5 for duds found, +2.5 for an unpaid debt.
 - It falls slowly: −0.15 per fair deal, −0.2 per week, −0.5 when you spread the word about a real cheat, −3 when you pay the town crier.
-- Each point makes every rival 7% likelier to notice and 1.5% less generous. A drop to Talked about or worse gets its own red line at night, with an ink shake.
+- Each point makes every rival 7% likelier to notice and 1.5% less generous.
+- A drop to Talked about or worse is a moment: a red line at night that says what the new name does, a shaking banner ("Your name: Shady"), rivals turning to whisper, and a red eye on your stall while your name is bad or the lane is watching you.
 
 ### The late game: rubber band and shake-ups
-- **Guild levy:** at night every stall pays `2% × (worth − 1.8 × its starting worth)` on top of the fee, so a big lead costs a little each week (shown as "+N" on the HUD fee).
-- **The leader is watched:** 10%+ ahead of every rival, you're counted ×1.15 closer.
+- **Guild levy:** from week 5, whoever leads the next stall by 10%+ pays 2% of that lead every night on top of the fee (rivals too). It gets its own line at night.
+- **The leader is watched:** 10%+ ahead of every rival, you're counted ×1.15 closer, and **the Sharks hunt you**: they visit 30% more and cheat you every time while you lead. Taking the lead is announced ("the Sharks have noticed").
+- **No dead days:** someone always comes by. A rival offers what they have left if that's all they can do, no two offers hand over the same good on one day, and straight traders don't dump a good that's about to crash on you. If the whole lane is dry, a buyer or peddler comes to town.
 - **Spikes are capped:** one event can push a price to at most 2.6× normal, and rivals sell into spikes too.
 - **Shake-up:** at 60% of a long level (26+ weeks), announced a week ahead: a newcomer takes an empty stall (with half the median rival's worth), or the guild audits every stall (10% of cash, 20% for a Talked-about name or worse), or the leader's biggest holding crashes to half price for two weeks.
 
 ### Things to spend on
 | Buy | Cost | What it does |
 | --- | --- | --- |
+Upgrades count in your worth at what you paid, and coins you've lent count as owed to you, so buying or lending never drops your rank. The shop says so, and says when a spend (the crier) would drop you a place. Owned upgrades show on your stall (a cart, an abacus).
+
 | A bigger cart | 20 + 2 × fee | Market takes 50% more of each good and pays 90% of price instead of 85%, rest of the level |
 | Hire a counter | 25 + 3 × fee | Counting costs half and finds 15% more, rest of the level |
 | Pay the town crier | 10 + 2 × fee | Reputation −3, once every 4 weeks |
@@ -112,13 +117,14 @@ Each cheat of theirs that comes out gives you one choice that night:
 ### Offers have variety
 - A rival never offers the same pair of goods twice in a row.
 - One-offs: **bulk orders** (twice the size, a little more generous), **a loan plea** from a rival short of the fee (lend now, +25% back in 3 weeks, if they mean to pay), **a tip for sale** about another rival.
-- **Pitch your own goods:** "Call a rival over" can also offer them up to 8 of your goods; they name a coin price (more for goods they want), which still might be crooked.
+- **Pitch your own goods:** "Call a rival over" can also offer them up to 8 of your goods; they name a coin price (more for goods they want), which still might be crooked. The card says why in one line ("Felix only has the coins for 4 of your 8 Wool").
 
 ### The Honest gets a role
 Folk like an honest trader (+30% town trade), and between rivals the Honest walks away (90%) from anyone it has caught cheating it, so it no longer bleeds to Sharks. After 3 straight deals with you (and no cheat on them), the Honest becomes your **partner**: more visits and better offers. If they go bust anyway, the night says so in a big line and a banner.
 
 ### Forecast you can check
-- The forecast shows "Right 7 of 8 this level" beside its "90% sure".
+- The forecast's label is its real record once there is one ("Right 15 of 19 so far (79%)"); before that, "Usually right (about 85%)".
+- A wrong forecast never names an event that's already under way.
 - Its prices are what everything together points to (calendar and event), one line per good.
 - When it's wrong about an event, a weak whiff of it still blows through (35% of the push), and the next dawn says "Last week's forecast was wrong".
 
@@ -126,6 +132,9 @@ Folk like an honest trader (+30% town trade), and between rivals the Honest walk
 - Your deals settle first, with **CAUGHT!** lines in large red.
 - Next come the confront cards.
 - Then **Seen in the lane tonight:** one or two cheats between rivals that you witnessed (who, how, and whether the victim noticed), with speech bubbles in the scene.
+
+### Celebration
+A top-2 finish gets confetti, a podium of the top three, a rosette on your stall ("1st" or "2nd") and a short tune (a fanfare for a win). All of it respects mute and reduced motion.
 
 ### Rival names
 - At most **one** sitcom-style name per market (70% of markets get one), so no recognisable cluster. The rest come round robin from the crime/western-style names, the dino nicknames and neutral first names (Mabel, Otis, Hazel, Felix, Nora, Gus, Ivy).
