@@ -10,19 +10,36 @@ export function goodName(g, qty) {
   return `${qty} ${GOODS[g].name}`;
 }
 
+/** The one week label: "Week 9 of 13 · May". */
 export function dateLine(st, week = st.week) {
-  const c = calendar(week);
-  return `${c.month.name} · week ${c.weekOfMonth}`;
+  return `Week ${week} of ${rulesOf(st).weeks} · ${calendar(week).month.name}`;
+}
+
+/** Short form for tight spots: "Week 9 · May". */
+export function weekShort(st, week = st.week) {
+  return `Week ${week} · ${calendar(week).month.name}`;
 }
 
 export function weekOf(st) {
   return `Week ${st.week} of ${rulesOf(st).weeks}`;
 }
 
+/** Season chapter for the HUD: "Spring · season 1 of 4". */
+export function seasonLine(st, week = st.week) {
+  const total = Math.ceil(rulesOf(st).weeks / 13);
+  const n = Math.min(total, Math.floor((week - 1) / 13) + 1);
+  return total > 1 ? `${calendar(week).season} · season ${n} of ${total}` : calendar(week).season;
+}
+
+/** "Wheat up to ~20 (2× normal)": what an effect does, in coins, against the normal price. */
 function fxText(fx, goods) {
   return Object.entries(fx)
     .filter(([g]) => goods.includes(g))
-    .map(([g, m]) => `${GOODS[g].name} ×${m}`)
+    .map(([g, m]) => {
+      const to = Math.round(GOODS[g].base * m);
+      const times = m === 0.5 ? 'half the normal price' : `${m}× normal`;
+      return `${GOODS[g].name} ${m >= 1 ? 'up' : 'down'} to ~${to} (${times})`;
+    })
     .join(' · ');
 }
 
@@ -40,12 +57,12 @@ export function headline(st) {
   }
   for (const id of evs) {
     const e = EVENTS[id];
-    const startedNow = Number(Object.keys(st.schedule).find((w) => st.schedule[w] === id && Number(w) <= week)) === week;
-    parts.push(startedNow ? e.title : `${e.title} (still)`);
+    const start = Math.max(...Object.keys(st.schedule).filter((w) => st.schedule[w] === id && Number(w) <= week).map(Number));
+    parts.push(e.weeks > 1 ? `${e.title} (week ${week - start + 1} of ${e.weeks})` : e.title);
     let t = fxText(e.fx, st.goods);
-    if (e.allFx) t = [t, `everything else ×${e.allFx}`].filter(Boolean).join(' · ');
+    if (e.allFx) t = [t, `everything else ${Math.round((1 - e.allFx) * 100)}% cheaper`].filter(Boolean).join(' · ');
     if (e.ratWheat) t = `Everyone loses ${Math.round(e.ratWheat * 100)}% of their Wheat`;
-    if (e.fee) t = `Stall fee ×${e.fee} this week`;
+    if (e.fee) t = `Stall fee doubled this week`;
     if (t) fx.push(t);
   }
   if (!parts.length) parts.push(quietTitle(week));
@@ -78,9 +95,9 @@ export function forecast(st) {
     const e = EVENTS[f.shown];
     lines.push(`${e.hint} ${e.title} likely.`);
     let t = fxText(e.fx, st.goods);
-    if (e.fee) t = `Stall fee ×${e.fee}`;
+    if (e.fee) t = 'Stall fee doubled';
     if (e.ratWheat) t = 'Wheat stores at risk';
-    if (e.allFx) t = [t, `everything else ×${e.allFx}`].filter(Boolean).join(' · ');
+    if (e.allFx) t = [t, `everything else ${Math.round((1 - e.allFx) * 100)}% cheaper`].filter(Boolean).join(' · ');
     if (t) fx.push(t);
   } else {
     lines.push('No news on the roads.');
@@ -99,8 +116,51 @@ export function movers(st) {
   return out;
 }
 
+/** How a rival feels about you (not whether they're honest). */
 export function trustWord(trust) {
-  return ['Hates you', 'Hates you', 'Wary of you', 'Neutral', 'Likes you', 'Trusts you', 'Trusts you'][trust + 3];
+  return ['Angry', 'Angry', 'Wary', 'Neutral', 'Friendly', 'Warm', 'Warm'][trust + 3];
+}
+
+/** A true thing the town says, from the engine's tip trait. */
+export function tipText(st) {
+  if (!st.tip) return '';
+  const t = st.traders[st.tip.rival];
+  return {
+    alert: `${t.name} counts every coin twice.`,
+    careless: `${t.name} never counts a delivery.`,
+    checks: `${t.name} checks a delivery now and then.`,
+    straight: `${t.name} has never shorted anyone.`,
+    crooked: `${t.name} was seen shorting a farmer.`,
+    mirror: `${t.name} treats people the way they're treated.`,
+  }[st.tip.trait];
+}
+
+/** The week's special in words. */
+export function specialText(st) {
+  const sp = st.special;
+  if (!sp) return '';
+  const g = GOODS[sp.good].name;
+  const unit = Math.max(1, Math.round(priceOf(st, sp.good) * sp.mult));
+  if (sp.kind === 'buyer') return sp.left ? `A cook will pay ${unit} each for up to ${sp.left} ${g} today (normally ${priceOf(st, sp.good)}).` : `The cook got all the ${g} they wanted.`;
+  return sp.left ? `A peddler sells ${sp.left} ${g} at ${unit} each today (normally ${priceOf(st, sp.good)}).` : `The peddler sold out of ${g}.`;
+}
+
+/** Tonight's worth story: [{ label, v }]. */
+export function weekStory(st) {
+  const wk = st.wk;
+  if (!wk) return null;
+  const p = st.traders[0];
+  const night = p.worth;
+  const prices = wk.dawn - wk.prev;
+  const other = night - wk.dawn - wk.deals + wk.fee - wk.tag;
+  const rows = [
+    { label: 'price moves', v: prices },
+    { label: 'deals', v: wk.deals },
+    { label: 'market and other', v: other },
+    { label: 'stall fee', v: -wk.fee },
+  ];
+  if (wk.tag) rows.splice(2, 0, { label: 'right guesses', v: wk.tag });
+  return { rows: rows.map((r) => ({ ...r, v: Math.round(r.v) })), total: Math.round(night - wk.prev) };
 }
 
 export function typeName(t) {
@@ -116,12 +176,15 @@ export function ledgerLines(st) {
       case 'deal': {
         const name = t.name;
         if (e.caught) {
-          out.push({ tone: 'bad', rival: t.id, sfx: 'caught', text: `Caught! ${name} counted your ${GOODS[e.want.good]?.name || 'coins'}, found it short and kept all of ${pro(t)} side.${e.gossip ? ` ${name} is telling everyone.` : ''}` });
+          const what = GOODS[e.want.good]?.name || 'coins';
+          out.push({ tone: 'bad', rival: t.id, sfx: 'caught', text: `Caught! ${name} counted your ${what}: ${e.want.qty - e.sent} missing. ${name} paid only for what arrived, at half: ${goodName(e.give.good, e.got)} of ${e.give.qty}.${e.gossip ? ` ${name} is telling everyone.` : ''}` });
           if (e.yourSpoil) out.push({ tone: 'info', text: `(One of yours spoiled on the road. ${name} didn't believe it.)` });
         } else if (e.plan === 'cheat' && e.short > 0) {
           out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', text: `${name} shorted you ${goodName(e.give.good, e.short)}! You got ${goodName(e.give.good, e.got)} of ${e.give.qty}.` });
         } else if (e.spoiled) {
           out.push({ tone: 'warn', rival: t.id, text: `1 ${GOODS[e.give.good].name} short from ${name}. Spoiled on the road, or shorted?` });
+        } else if (e.exposed) {
+          out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${name} handed over all ${goodName(e.give.good, e.got)} after you caught the bluff.` });
         } else {
           out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${name} delivered ${goodName(e.give.good, e.got)}.` });
         }
@@ -148,16 +211,18 @@ export function ledgerLines(st) {
       case 'loanPaid':
         out.push({ tone: 'info', text: `You repaid the Moneylender: ${e.amount} coins.` });
         break;
+      case 'tagRight':
+        out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${t.name} really is ${TYPES[e.type].name}! Your guess was right: +${e.reward} coins.` });
+        break;
+      case 'tagWrong':
+        out.push({ tone: 'warn', rival: t.id, text: `${t.name} doesn't act like ${TYPES[e.type].name}. Guess again in a few weeks.` });
+        break;
       case 'youBust':
         out.push({ tone: 'bad', text: 'You couldn\'t pay the stall fee. Your stall is closed.' });
         break;
     }
   }
   return out;
-}
-
-function pro() {
-  return 'their';
 }
 
 export function offerVerdict(st, o) {

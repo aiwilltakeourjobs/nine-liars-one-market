@@ -10,6 +10,83 @@ node tools/sweep.mjs --configs 150 --n 120      # random search over the tuning 
 
 Runs use fixed seeds, and every bot plays the same seeds, so bot-to-bot differences are paired. Numbers below: **2000 runs per bot per level** (2026-12-12).
 
+## Round 2 (after tester round 1): liars have to pay
+
+Testers said cheating never paid and the best play was "read the forecast, trade the Market". Round 2 changes the rules (DESIGN.md §3) and adds two targets:
+
+- **A smart bot makes at least 50% of its profit from rival deals.**
+- **A market-only bot clearly underperforms.**
+
+The earlier targets stay: winnable but not trivial, no dominant strategy, bankruptcies paced across the year.
+
+Numbers from `node tools/balance.mjs`, **2000 runs per bot per level** (2026-12-13). `tools/tune.mjs` runs quick what-ifs with JSON overrides.
+
+### The new bots
+
+| Bot | Plays |
+| --- | --- |
+| `smart` | Reads the Cheat button's risk (visible info only) and cheats when risk < 30% and the expected value beats fair by 15%. Counts the goods of anyone who shorted it recently, or of a too-good first offer. Refuses burned rivals it didn't count and anyone angry. Works the market inside the caps, uses specials, makes its weekly call. |
+| `smartHonest` | `smart`, never cheats. |
+| `smartNoInspect` | `smart`, never counts goods. |
+| `smartNoMarket` | `smart`, never uses the market except to cover the fee. |
+| `greedy` | `smart` with a loose trigger (cheats up to 50% risk, no margin). |
+| `market` | Never trades with rivals; works the market on the forecast. |
+| `fair`, `cheat`, `tft`, `careless` | As before (fair to all; cheat all; tit-for-tat; yes to anything). |
+| `coin` | Fair or cheat at random: used to check that the risk bands are honest. |
+
+### Results
+
+| Level | smart win / top-2 | smartHonest win | market win | smart deal share | first rival bust (median wk) |
+| --- | --- | --- | --- | --- | --- |
+| 1 First Spring (13 wk) | 67% / 89% | 27% | 7% | **62%** | 8 |
+| 2 Spring and Summer (26 wk) | 64% / 79% | 42% | 15% | **57%** | 9 |
+| 3 First Year (52 wk) | 58% / 70% | 34% | 3% | **56%** | 16 |
+| 5 Loose Lips | 46% / 54% | 27% | 2% | **59%** | 17 |
+| 10 Hard Year | 58% / 62% | 37% | 7% | **57%** | 13 |
+
+- **Deal share target met everywhere** (56–62%). In level 1, smart gains 210 coins before fees, 130 of them from rival deals.
+- **Market-only is clearly worse** (2–15% wins against 46–67%). `smartNoMarket` (23–48%) is also below `smart`, so the market still matters; it's just not the main course.
+- **Cheating pays when chosen well.** `smart` beats `smartHonest` by 19–30 points at every level, and beats `greedy` (cheats more, gets caught more) by 6–11 points. Blind cheating (`cheat`: 2–7%) and blind honesty (`fair`: 0–1%) both lose. No single rule dominates.
+- **Counting goods matters more as the cast grows:** `smartNoInspect` trails `smart` by 27 points in level 1 and 28 in level 3.
+- **Who you cheat matters:** always-cheat earns more than always-fair against the Honest, Echo, Softie, Dice, Panic Seller and Whale. It earns less against the Stonewall (+43 → −27 a year in level 3) and the Sniffer, and the Shark loses you money either way.
+
+**Are the risk bands honest?** The `coin` bot cheats at random. What actually happened in each band:
+
+| Band shown | Caught | Gain per coin promised: cheat vs fair |
+| --- | --- | --- |
+| Low (< 25%) | 19–20% | +0.20…0.27 vs +0.06…0.13 |
+| Medium (25–50%) | 35–37% | +0.01…0.06 vs −0.14…−0.05 |
+| High (≥ 50%) | 60–67% | −0.25…−0.07 vs −0.50…−0.05 |
+
+So **Low** means "cheat if you like", **Medium** is a coin flip on value, and **High** says don't.
+
+### Tuning changes in round 2
+
+- Caught cheats pay half for what arrived instead of nothing, and cost 1 trust instead of 2: being caught hurts but no longer ends a relationship.
+- Catch rates rescaled by type (Honest 0.15 … Sniffer 0.8), with a mood factor (friendly rivals count less) and a size factor (bigger shorts get noticed more).
+- Market spread 1.10/0.90 → 1.15/0.85, plus the weekly caps and rival-only goods.
+- Offers 4% less generous overall (`genShift −0.04`). The Shark's bait is down 1.35 → 1.22, so counting a Shark's goods doesn't hand you a free deal. Level 1 is −5% and level 2 −3% on top, since level 1 had become a walkover (98% wins).
+- Offscreen dilemma: `townK 0.45`, `pdS 2.0`, so Summer no longer wipes rivals out at once and early wins are rarer in level 3.
+
+### Decided differently from the fix list
+
+- **Caught = half pay for what arrived**, not just losing the short part. Testing the milder rule made cheating nearly free; the stricter old rule made it never worth it.
+- **Counting goods corrects the delivery** (they hand over in full) rather than letting you walk away. With "walk away", counting was rarely worth its coins.
+- **Market caps are in coins** (`25 / base` units), so cheap and dear goods are capped alike.
+- **Type guesses are checked after 3 deals, or at bankruptcy**, not instantly, so a guess is a bet on what you've seen.
+- **Head start:** 1st +25, 2nd +10 coins in the next level.
+
+### Known gaps (round 2)
+
+- **Early wins in hard levels:** level 5 34%, level 10 52% of smart wins come before the last week (every rival bust). The Summer/Autumn squeeze still takes out many rivals together (3.5 and 3.1 busts in seasons 2–3 of level 5).
+- **The Shark and the Honest rarely survive level 2+** (0–6%). That's the story, but it means the player rarely meets a late-game Shark.
+- **Careless play goes bust** in every level by week 18–24. That's intended, but a new player who just clicks "Fair" can expect to lose level 1 (the `fair` bot: 0% wins, 19% top-2).
+- Bust rates for a good player in level 5+ are 34–36%.
+
+Round 1 notes follow.
+
+---
+
 ## The bots
 
 They only use what a player can see: offers, prices, the forecast, faces (trust) and their own deal history. Never a hidden type.

@@ -7,10 +7,10 @@
 import cg from '@cg';
 import { GAME_ID } from './config.js';
 import * as E from './core/engine.js';
-import { levelRules, BEATS, calendar } from './core/data.js';
+import { levelRules, BEATS } from './core/data.js';
 import { createScene } from './ui/scene.js';
 import * as Desk from './ui/desk.js';
-import { ledgerLines, dateLine, headline } from './ui/text.js';
+import { ledgerLines, dateLine, headline, weekShort } from './ui/text.js';
 import { createAudio } from './audio.js';
 import { SPEAKER_ON, SPEAKER_OFF } from './ui/icons.js';
 
@@ -22,7 +22,7 @@ let st = null; // the live game (engine state)
 let demo = null; // a pretend market behind the title screen
 let prog = { v: 1, level: 1, unlocked: 1, wins: {}, best: {}, hints: {}, sound: true };
 let siteMuted = false;
-const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false };
+const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false, modal: null, tagging: null, callMsg: null, sawMarket: false };
 
 const audio = createAudio();
 let scene = null;
@@ -41,7 +41,7 @@ async function boot() {
   await Promise.all([cg.init({ gameId: GAME_ID }), fontsReady]);
 
   const loaded = cg.load('progress', null);
-  if (loaded && loaded.v === 1) prog = { ...prog, ...loaded };
+  if (loaded && loaded.v === 1) prog = { ...prog, ...loaded, best: loaded.best || {}, wins: loaded.wins || {}, hints: loaded.hints || {} };
   cg.onMuteChange((m) => {
     siteMuted = m;
     applyMute();
@@ -54,6 +54,12 @@ async function boot() {
 
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('change', (e) => {
+    const inp = e.target.closest && e.target.closest('input.qin');
+    if (!inp || !st) return;
+    ui.qty[inp.dataset.g] = Math.max(1, Math.min(99, Math.round(Number(inp.value)) || 1));
+    renderPage();
+  });
 
   $('app').classList.remove('booting');
   $('app').classList.add('menu');
@@ -81,11 +87,11 @@ function saveProg() {
   cg.save('progress', prog);
 }
 function saveGame() {
-  if (st && !st.result) cg.save('save', { v: 1, state: st });
+  if (st && !st.result) cg.save('save', { v: 2, state: st });
 }
 function loadGame() {
   const s = cg.load('save', null);
-  if (!s || s.v !== 1 || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
+  if (!s || s.v !== 2 || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
   if (s.state.result || s.state.phase === 'setup') return null;
   return s;
 }
@@ -112,6 +118,13 @@ function overlay(html) {
 function closeOverlay() {
   $('overlay').classList.add('hidden');
   $('overlay').innerHTML = '';
+  ui.modal = null;
+}
+
+/** A sheet over the running game (menu, season break): the week waits until it closes. */
+function modal(kind, html) {
+  ui.modal = kind;
+  overlay(html);
 }
 
 function showDemoMarket() {
@@ -138,15 +151,17 @@ function showSetup(level) {
   cg.gameplayStop();
   prog.level = level;
   ui.picked = [];
-  overlay(Desk.setupScreen(level, ui.picked));
+  overlay(Desk.setupScreen(level, ui.picked, Desk.startBonus(prog, level)));
 }
 
 function startGame() {
   const level = prog.level;
   const rules = levelRules(level);
   if (ui.picked.length !== rules.pick) return;
-  st = E.newGame({ level, picks: ui.picked.slice(), seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0 });
+  const bonus = Desk.startBonus(prog, level);
+  st = E.newGame({ level, picks: ui.picked.slice(), seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0, bonus });
   enterGame();
+  scene.snap(); // a fresh market starts at dawn, never mid-fade from the last screen
   toDawn();
 }
 
@@ -156,6 +171,9 @@ function enterGame() {
   ui.qty = {};
   ui.calling = null;
   ui.hints = Object.fromEntries(HINTS.map((h) => [h, prog.hints[h] ? 'seen' : 'show']));
+  ui.tagging = null;
+  ui.callMsg = null;
+  ui.sawMarket = false;
   closeOverlay();
   $('app').classList.remove('booting', 'menu');
   relayout();
@@ -178,17 +196,23 @@ function showResult() {
   cg.gameplayStop();
   const r = st.result;
   const lvl = st.level;
-  if (r.win) {
+  const top2 = !E.player(st).bankrupt && r.place <= 2;
+  if (top2) {
+    // A top-2 finish unlocks the next level; a win also gives the bigger head start.
     prog.unlocked = Math.max(prog.unlocked, lvl + 1);
+    prog.level = Math.min(prog.unlocked, lvl + 1);
+  }
+  if (r.win) {
     prog.wins[lvl] = (prog.wins[lvl] || 0) + 1;
-    prog.level = lvl + 1;
     cg.happytime();
     audio.sfx('fanfare');
     scene.cheer(true);
+    scene.podium(true);
   } else {
-    audio.sfx('lose');
+    audio.sfx(top2 ? 'thump' : 'lose');
   }
-  prog.best[lvl] = Math.min(prog.best[lvl] || 99, r.place);
+  // A bust never counts as a top-2 finish (no unlock, no head start).
+  prog.best[lvl] = Math.min(prog.best[lvl] || 99, top2 ? r.place : Math.max(3, r.place));
   const won = Object.keys(prog.wins).filter((k) => Number(k) <= 10).length;
   cg.reportProgress((won / 10) * 100);
   cg.remove('save');
@@ -217,9 +241,16 @@ function showBustPrompt() {
 // ---------------------------------------------------------------------------
 // The week
 
+/** Phones: during the day the notebook gets more room than the scene. */
+function syncLayout() {
+  if (!st) return;
+  $('app').classList.toggle('phase-day', st.phase === 'day' || ui.tab === 'market');
+}
+
 function syncScene() {
   scene.setTraders(st.traders);
   const night = st.phase === 'night' || st.phase === 'over'; // 'over': the year ended at night
+  syncLayout();
   scene.setTime(st.phase === 'day' ? 'day' : night ? 'night' : 'dawn', E.skyOf(st), E.moodOf(st));
   audio.setBed(night ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
 }
@@ -227,6 +258,7 @@ function syncScene() {
 function banner(text, ms = 1800) {
   const b = $('banner');
   b.textContent = text;
+  b.classList.toggle('caught', text === 'Caught!');
   b.classList.add('on');
   clearTimeout(banner.t);
   banner.t = setTimeout(() => b.classList.remove('on'), ms);
@@ -249,8 +281,7 @@ function toDawn() {
   syncScene();
   scene.goHome();
   scene.cheer(false);
-  const c = calendar(st.week);
-  banner(`${c.month.name} · week ${c.weekOfMonth}`);
+  banner(weekShort(st));
   audio.sfx('birds');
   cg.setContext({ level: st.level, week: st.week });
   renderAll();
@@ -290,7 +321,16 @@ function finishNight() {
   const best = order.find((s) => lines.some((l) => l.sfx === s));
   if (best) audio.sfx(best);
   const busts = st.ledger.filter((e) => e.kind === 'bust');
-  if (busts.length) {
+  const caught = st.ledger.find((e) => e.kind === 'deal' && e.caught);
+  const shorted = st.ledger.find((e) => e.kind === 'deal' && !e.caught && e.plan === 'cheat' && e.short > 0);
+  if (caught) {
+    scene.say(caught.rival, 'Caught you!', 2200);
+  } else if (shorted) {
+    scene.say(shorted.rival, 'Heh.', 1600);
+  }
+  if (caught && !busts.length && !E.player(st).bankrupt) {
+    banner('Caught!', 2200);
+  } else if (busts.length) {
     banner(busts.length === 1 ? `${st.traders[busts[0].rival].name} packed up!` : `${busts.length} stalls packed up!`, 2400);
     busts.forEach((b, i) => setTimeout(() => scene.packUp(b.rival), 600 + i * 400));
   } else if (E.player(st).bankrupt) {
@@ -316,14 +356,15 @@ async function nextWeek() {
     if (ui.screen === 'game') cg.gameplayStart();
   }
   toDawn();
-  const c = calendar(st.week);
-  if (c.weekOfMonth === 1 && ['Summer', 'Autumn', 'Winter'].includes(c.season) && ['July', 'October', 'January'].includes(c.month.name)) {
-    banner(`${c.season} begins`, 2200);
+  // Season break: a chapter card every 13 weeks in the longer levels.
+  if (rules.weeks > 13 && st.week > 1 && (st.week - 1) % 13 === 0) {
+    cg.gameplayStop();
+    modal('season', Desk.seasonScreen(st));
   }
 }
 
 async function next() {
-  if (ui.busy || ui.screen !== 'game' || !st || st.pendingBust) return;
+  if (ui.busy || ui.modal || ui.screen !== 'game' || !st || st.pendingBust) return;
   ui.busy = true;
   try {
     if (st.phase === 'dawn') await toDay();
@@ -370,8 +411,16 @@ function renderFoot() {
 function renderPage() {
   const page = $('page');
   const key = `${ui.tab}:${st.phase}:${st.week}`;
-  const keep = page.dataset.key === key ? page.scrollTop : 0;
+  const same = page.dataset.key === key;
+  const keep = same ? page.scrollTop : 0;
+  // Offer cards never shrink while you're answering: what's under your pointer stays put.
+  const tall = {};
+  if (same) for (const c of page.querySelectorAll('[data-offer]')) tall[c.dataset.offer] = c.offsetHeight;
   page.innerHTML = ui.tab === 'today' ? Desk.today(st, ui) : ui.tab === 'market' ? Desk.market(st, ui) : Desk.rivalsPage(st, ui);
+  for (const c of page.querySelectorAll('[data-offer]')) {
+    const h = tall[c.dataset.offer];
+    if (h && c.offsetHeight < h) c.style.minHeight = `${h}px`;
+  }
   page.dataset.key = key;
   page.scrollTop = keep;
 }
@@ -404,12 +453,63 @@ function onClick(e) {
       prog.sound = !prog.sound;
       saveProg();
       applyMute();
+      if (ui.modal === 'menu') overlay(Desk.menuScreen(st, ui));
       break;
     case 'tab':
       ui.tab = el.dataset.tab;
       ui.calling = null;
+      ui.tagging = null;
+      ui.callMsg = null;
+      if (ui.tab === 'market') ui.sawMarket = true;
+      syncLayout();
       renderAll();
       $('page').focus({ preventScroll: true });
+      break;
+    case 'inspect': {
+      const o = st.offers.find((x) => x.id === id);
+      if (o && E.inspect(st, id)) {
+        audio.sfx(o.exposed ? 'caught' : 'tap');
+        if (o.exposed) scene.say(o.rival, 'Fine, fine…', 1800);
+        saveGame();
+        renderAll();
+      }
+      break;
+    }
+    case 'tag-open':
+      ui.tagging = id;
+      renderPage();
+      break;
+    case 'tag-close':
+      ui.tagging = null;
+      renderPage();
+      break;
+    case 'tag':
+      if (E.tagRival(st, id, el.dataset.type)) {
+        ui.tagging = null;
+        audio.sfx('tap');
+        saveGame();
+        renderAll();
+      }
+      break;
+    case 'qty-set': {
+      ui.qty[el.dataset.g] = Math.max(1, Math.min(99, Number(el.dataset.q) || 1));
+      renderPage();
+      break;
+    }
+    case 'menu-open':
+      if (ui.screen !== 'game' || ui.modal || st.pendingBust) break;
+      cg.gameplayStop();
+      modal('menu', Desk.menuScreen(st, ui));
+      break;
+    case 'menu-close':
+    case 'season-ok':
+      closeOverlay();
+      if (ui.screen === 'game') cg.gameplayStart();
+      break;
+    case 'restart':
+      closeOverlay();
+      cg.remove('save');
+      showSetup(st.level);
       break;
     case 'hint-ok':
       prog.hints[el.dataset.hint] = 1;
@@ -422,6 +522,7 @@ function onClick(e) {
       const how = el.dataset.how;
       if (o && E.answer(st, id, how)) {
         scene.react(o.rival, how);
+        if (how !== 'no') scene.handoff(o.rival, o.want.good, o.sent, o.want.qty);
         audio.sfx(how === 'no' ? 'tap' : 'thump');
         if (how !== 'no') ui.hints.offer = ui.hints.offer === 'show' ? 'seen' : ui.hints.offer;
         if (how !== 'no' && !prog.hints.offer) {
@@ -464,14 +565,15 @@ function onClick(e) {
       if (typeof r === 'object') {
         ui.tab = 'today';
         ui.calling = null;
+        ui.callMsg = null;
         saveGame();
         renderAll();
         scene.visit([...new Set(st.offers.map((o) => o.rival))]);
         toast(`${t.name} is coming over.`);
       } else {
-        const why = { refuses: `${t.name} won't come.`, used: "You've used this week's call.", none: `${t.name} has none left.`, nodeal: `${t.name} came over but couldn't make you a deal.`, gone: `${t.name} is gone.` }[r] || 'No answer.';
+        const why = { refuses: `${t.name} won't come.`, used: "You've used this week's call.", none: `${t.name} has none left.`, nodeal: `${t.name} has nothing to ask of you for that (you're out of goods and coins they'd take). Your call isn't used up.`, gone: `${t.name} is gone.` }[r] || 'No answer.';
+        ui.callMsg = { id, text: why };
         toast(why);
-        saveGame();
         renderAll();
       }
       break;
@@ -509,8 +611,9 @@ function onClick(e) {
       showSetup(prog.level);
       break;
     case 'pick-level':
-      prog.level = Number(el.dataset.level);
+      prog.level = Math.min(prog.unlocked, Number(el.dataset.level));
       demo = null;
+      saveProg();
       showTitle();
       break;
     case 'pick': {
@@ -522,7 +625,7 @@ function onClick(e) {
         ui.picked.shift();
         ui.picked.push(g);
       }
-      overlay(Desk.setupScreen(prog.level, ui.picked));
+      overlay(Desk.setupScreen(prog.level, ui.picked, Desk.startBonus(prog, prog.level)));
       break;
     }
     case 'start':
@@ -544,6 +647,8 @@ function onClick(e) {
       showSetup(st?.level || prog.level);
       break;
     case 'menu':
+      closeOverlay();
+      scene.podium(false);
       showTitle();
       break;
   }
@@ -570,6 +675,14 @@ function onKey(e) {
   if (e.repeat) return;
   const tag = e.target.tagName;
   if (ui.screen !== 'game' || !st) return;
+  if (ui.modal) {
+    if (e.key === 'Escape') onClick({ target: { closest: () => ({ dataset: { act: 'menu-close' }, disabled: false }) } });
+    return;
+  }
+  if (e.key === 'Escape') {
+    onClick({ target: { closest: () => ({ dataset: { act: 'menu-open' }, disabled: false }) } });
+    return;
+  }
   if ((e.key === ' ' || e.key === 'Enter') && tag !== 'BUTTON' && tag !== 'SUMMARY' && tag !== 'INPUT') {
     e.preventDefault();
     next();
