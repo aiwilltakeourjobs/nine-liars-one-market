@@ -134,21 +134,6 @@ test('prices are whole, clamped, and follow the drought', () => {
   if (wheat.length >= 11) assert.ok(wheat[10] >= 17 && wheat[10] <= 24, `drought wheat ${wheat[10]}`);
 });
 
-test('market spread: buy at ceil(1.1p), sell at floor(0.9p)', () => {
-  const st = E.newGame({ level: 1, picks: ['wheat', 'fish', 'wool'], seed: 3 });
-  E.startWeek(st);
-  E.openDay(st);
-  const p = E.player(st);
-  const price = st.prices.fish;
-  const cash = p.cash;
-  assert.ok(E.buy(st, 'fish', 2));
-  assert.equal(p.cash, cash - 2 * Math.ceil(price * 1.1));
-  assert.ok(E.sell(st, 'fish', 1));
-  assert.equal(p.cash, cash - 2 * Math.ceil(price * 1.1) + Math.floor(price * 0.9));
-  assert.equal(E.buy(st, 'fish', 1000), false, 'no buying on credit');
-  assert.equal(E.sell(st, 'gold', 1), false, 'no selling what you do not hold');
-});
-
 test('fee schedule: level 1 rises every 2 weeks; full years squeeze in winter', () => {
   const l1 = levelRules(1);
   assert.deepEqual([1, 2, 3, 13].map((w) => feeFor(l1, w)), [6, 6, 8, 18]);
@@ -236,58 +221,6 @@ test('you can only short a promise of 2 or more', () => {
   assert.equal(E.canCheat(o), false);
   assert.equal(E.answer(st, o.id, 'cheat'), false);
   assert.equal(o.answer, null);
-});
-
-test('your cheat: caught means they keep their side and trust drops by 2', () => {
-  let caughtSeen = 0;
-  let missedSeen = 0;
-  for (let seed = 1; seed < 200 && (!caughtSeen || !missedSeen); seed++) {
-    const st = dayWith(1, seed);
-    const o = st.offers[0];
-    if (!E.canCheat(o)) continue;
-    const p = E.player(st);
-    const t = st.traders[o.rival];
-    const before = o.give.good === E.COINS ? null : p.stock[o.give.good] || 0;
-    assert.ok(E.answer(st, o.id, 'cheat'));
-    assert.equal(o.sent, E.cheatQty(o.want.qty));
-    E.answer(st, st.offers[1].id, 'no');
-    E.endDay(st);
-    const d = st.ledger.find((e) => e.kind === 'deal');
-    if (d.caught) {
-      caughtSeen++;
-      assert.equal(d.got, 0, 'caught: nothing from them');
-      assert.equal(t.trust, -2);
-      if (before !== null) assert.equal(p.stock[o.give.good] || 0, before);
-    } else {
-      missedSeen++;
-      assert.equal(d.got, o.give.qty);
-      assert.equal(t.trust, 1, 'they think it was fair');
-    }
-  }
-  assert.ok(caughtSeen && missedSeen);
-});
-
-test('a Gossip who catches you turns every rival against you', () => {
-  const st = dayWith(5, 3);
-  const gossip = E.rivals(st).find((t) => t.type === 'gossip') || E.rivals(st)[0];
-  gossip.type = 'gossip';
-  TYPES.gossip.catch = 1; // make the catch certain for the test
-  try {
-    const r = { next: () => 0.5, range: (a, b) => (a + b) / 2, int: (a) => a, chance: () => true, pick: (a) => a[0], weighted: (a) => a[0], shuffle: (a) => a };
-    E.player(st).stock.wheat = 20;
-    gossip.wanted = ['wheat'];
-    const o = E.buildOffer(st, gossip, r, {});
-    st.offers = [o];
-    o.want = { good: 'wheat', qty: 4 };
-    assert.ok(E.answer(st, o.id, 'cheat'));
-    E.endDay(st);
-    for (const t of E.rivals(st)) {
-      if (t.bankrupt) continue;
-      assert.ok(t.trust <= -1, `${t.name} trust ${t.trust}`);
-    }
-  } finally {
-    TYPES.gossip.catch = 0.6;
-  }
 });
 
 test('calls: once a week, refused by rivals who distrust you', () => {
@@ -430,4 +363,242 @@ test('balance: a full year is winnable by a reader, deadly for the careless', ()
   }
   assert.ok(smart / n > 0.25 && smart / n < 0.75, `smart ${smart / n}`);
   assert.ok(careless / n > 0.8, `careless bust ${careless / n}`);
+});
+
+// ---------------------------------------------------------------------------
+// Round 2 rules: catch odds, risk shown, counting, a capped market, tags
+
+test('market: spread is ceil(1.15p) / floor(0.85p), and each good has a weekly cap', () => {
+  const st = E.newGame({ level: 1, picks: ['wheat', 'fish', 'wool'], seed: 3 });
+  E.startWeek(st);
+  E.openDay(st);
+  st.special = null;
+  const p = E.player(st);
+  p.cash = 1000;
+  const price = st.prices.fish;
+  const cash = p.cash;
+  assert.ok(E.buy(st, 'fish', 2));
+  assert.equal(p.cash, cash - 2 * Math.ceil(price * 1.15));
+  assert.ok(E.sell(st, 'fish', 1));
+  assert.equal(p.cash, cash - 2 * Math.ceil(price * 1.15) + Math.floor(price * 0.85));
+  const cap = E.marketCap(st, 'fish');
+  assert.equal(E.marketLeft(st, 'fish', 'b'), cap - 2);
+  assert.equal(E.buy(st, 'fish', cap), false, 'over the weekly cap');
+  assert.ok(E.buy(st, 'fish', cap - 2));
+  assert.equal(E.maxBuy(st, 'fish'), 0);
+  assert.equal(E.sell(st, 'gold', 1), false, 'no selling what you do not hold');
+  // Level 1 herbs only come from rivals.
+  assert.equal(E.marketLeft(st, 'herbs', 'b'), 0);
+  assert.equal(E.buy(st, 'herbs', 1), false);
+  // The cap resets next week.
+  E.endDay(st);
+  E.startWeek(st);
+  assert.equal(E.marketLeft(st, 'fish', 'b'), cap);
+});
+
+test('market: a buyer special pays over the price for a few units, outside the cap', () => {
+  const st = E.newGame({ level: 1, picks: ['wheat', 'fish', 'wool'], seed: 4 });
+  E.startWeek(st);
+  E.openDay(st);
+  const p = E.player(st);
+  st.special = { kind: 'buyer', good: 'wheat', left: 3, mult: 1.3 };
+  const unit = Math.round(st.prices.wheat * 1.3);
+  const q = E.quote(st, 'wheat', 4, 's');
+  assert.equal(q.fromSp, 3);
+  assert.equal(q.total, 3 * unit + E.bidOf(st, 'wheat'));
+  const cash = p.cash;
+  assert.ok(E.sell(st, 'wheat', 4));
+  assert.equal(p.cash, cash + q.total);
+  assert.equal(st.special.left, 0);
+  assert.equal(E.marketLeft(st, 'wheat', 's'), E.marketCap(st, 'wheat') - 1);
+});
+
+function cheatDay(level, seed) {
+  const st = dayWith(level, seed);
+  const o = st.offers.find((x) => E.canCheat(x));
+  return { st, o };
+}
+
+test('your cheat: caught pays for what arrived at half; trust drops by 1', () => {
+  let caughtSeen = 0;
+  let missedSeen = 0;
+  for (let seed = 1; seed < 300 && (!caughtSeen || !missedSeen); seed++) {
+    const { st, o } = cheatDay(1, seed);
+    if (!o) continue;
+    const t = st.traders[o.rival];
+    assert.ok(E.answer(st, o.id, 'cheat'));
+    assert.equal(o.sent, E.cheatQty(o.want.qty));
+    for (const x of st.offers) if (!x.answer) E.answer(st, x.id, 'no');
+    E.endDay(st);
+    const d = st.ledger.find((e) => e.kind === 'deal');
+    if (d.caught) {
+      caughtSeen++;
+      assert.equal(d.got, Math.floor(o.give.qty * (o.sent / o.want.qty) * BAL.caughtPay), 'caught: half pay for what arrived');
+      assert.equal(t.trust, -1);
+    } else {
+      missedSeen++;
+      if (o.plan === 'fair') assert.equal(d.got, o.give.qty);
+      assert.equal(t.trust, 1, 'they think it was fair');
+    }
+  }
+  assert.ok(caughtSeen && missedSeen);
+});
+
+test('cheat delivery: 60% rounded up, always at least one short', () => {
+  assert.equal(E.cheatQty(2), 1);
+  assert.equal(E.cheatQty(3), 2);
+  assert.equal(E.cheatQty(5), 3);
+  assert.equal(E.cheatQty(10), 6);
+});
+
+test('catch odds: trusting rivals count less, wary ones more', () => {
+  const st = dayWith(3, 7);
+  const t = E.rivals(st)[0];
+  const o = { want: { good: 'wheat', qty: 5 } };
+  t.trust = 3;
+  const warm = E.catchChance(st, t, o);
+  t.trust = 0;
+  const flat = E.catchChance(st, t, o);
+  t.trust = -2;
+  const cold = E.catchChance(st, t, o);
+  assert.ok(warm < flat && flat < cold, `${warm} ${flat} ${cold}`);
+});
+
+test('risk shown uses only what you can see: two hidden types with the same record look the same', () => {
+  const st = dayWith(3, 11);
+  const [a, b] = E.rivals(st);
+  a.type = 'honest';
+  b.type = 'sniffer';
+  a.trust = b.trust = 1;
+  const o = { want: { good: 'wheat', qty: 4 } };
+  assert.equal(E.riskEstimate(st, a, o), E.riskEstimate(st, b, o));
+  // Same record, but one caught you and the other didn't: the catcher looks riskier.
+  a.history.push({ w: 1, you: 'cheat', them: 'fair', caught: true, short: 0, m: 1 });
+  b.history.push({ w: 1, you: 'cheat', them: 'fair', caught: false, short: 0, m: 1 });
+  assert.ok(E.riskEstimate(st, a, o) > E.riskEstimate(st, b, o));
+  b.history.length = 0;
+  // A confirmed tag makes it exact.
+  b.tag = { type: 'sniffer', deals: 3, ok: true };
+  assert.equal(E.riskEstimate(st, b, o), E.catchChance(st, b, o));
+  assert.equal(E.riskBand(0.1), 'low');
+  assert.equal(E.riskBand(0.3), 'medium');
+  assert.equal(E.riskBand(0.6), 'high');
+});
+
+test('type odds: a rival who shorted you every time is most likely a cheat type', () => {
+  const st = dayWith(3, 12);
+  const t = E.rivals(st)[0];
+  for (let w = 1; w <= 4; w++) t.history.push({ w, you: 'fair', them: 'cheat', caught: false, short: 2, m: 1 });
+  const odds = E.typeOdds(st, t);
+  const best = Object.entries(odds).sort((x, y) => y[1] - x[1])[0][0];
+  assert.equal(best, 'shark');
+  assert.ok(Math.abs(Object.values(odds).reduce((s2, x) => s2 + x, 0) - 1) < 1e-9);
+});
+
+test('counting goods: costs coins; a planned short is exposed and delivered in full', () => {
+  for (let seed = 1; seed < 400; seed++) {
+    const st = dayWith(3, seed);
+    const o = st.offers.find((x) => x.plan === 'cheat');
+    if (!o) continue;
+    const p = E.player(st);
+    const cash = p.cash;
+    const cost = E.inspectCost(st);
+    if (cash < cost + 5) continue;
+    assert.ok(E.inspect(st, o.id));
+    assert.equal(p.cash, cash - cost);
+    assert.ok(o.exposed);
+    assert.equal(E.inspect(st, o.id), false, 'once per offer');
+    const have = o.want.good === E.COINS ? p.cash : p.stock[o.want.good] || 0;
+    if (have < o.want.qty) continue;
+    E.answer(st, o.id, 'fair');
+    for (const x of st.offers) if (!x.answer) E.answer(st, x.id, 'no');
+    E.endDay(st);
+    const d = st.ledger.find((e) => e.kind === 'deal' && e.rival === o.rival);
+    assert.equal(d.got, o.give.qty);
+    assert.ok(st.traders[o.rival].history.at(-1).them === 'cheat', 'your record notes the attempt');
+    return;
+  }
+  assert.fail('no planned cheat found');
+});
+
+test('tags: a right tag pays after a few deals; a wrong one is refused and locked', () => {
+  const st = E.newGame({ level: 1, seed: 21 });
+  E.startWeek(st);
+  const [a, b] = E.rivals(st);
+  const wrong = E.typePool(st).find((x) => x !== b.type);
+  assert.ok(E.tagRival(st, a.id, a.type));
+  assert.ok(E.tagRival(st, b.id, wrong));
+  assert.equal(E.tagRival(st, a.id, 'gossip'), false, 'not in this level');
+  const p = E.player(st);
+  for (let i = 0; i < 3; i++) {
+    E.openDay(st);
+    st.offers = [];
+    for (const t of [a, b]) {
+      const o = E.buildOffer(st, t, { next: () => 0.5, range: (x, y) => (x + y) / 2, int: (x) => x, chance: () => false, pick: (x) => x[0], weighted: (x) => x[0], shuffle: (x) => x }, {});
+      if (o) st.offers.push(o);
+    }
+    const cash0 = p.cash;
+    for (const o of st.offers) E.answer(st, o.id, E.answer(st, o.id, 'fair') ? 'fair' : 'no');
+    void cash0;
+    E.endDay(st);
+    if (st.pendingBust) break;
+    E.startWeek(st);
+  }
+  if (a.tag && a.tag.deals >= 3) assert.ok(a.tag.ok);
+  if (a.tag?.ok) assert.ok(st.stats.tagsRight >= 1);
+  if (b.history.length >= 3) {
+    assert.equal(b.tag, null);
+    assert.ok(b.tagLock > st.week - 1);
+    assert.equal(E.canTag(st, b), false);
+  }
+});
+
+test('a Gossip who catches you turns every rival against you', () => {
+  for (let seed = 3; seed < 60; seed++) {
+    const st = dayWith(5, seed);
+    const gossip = E.rivals(st).find((t) => !t.bankrupt);
+    gossip.type = 'gossip';
+    E.player(st).stock.wheat = 20;
+    st.offers = [{ id: 999, rival: gossip.id, give: { good: E.COINS, qty: 10 }, want: { good: 'wheat', qty: 4 }, plan: 'fair', answer: null }];
+    assert.ok(E.answer(st, 999, 'cheat'));
+    E.endDay(st);
+    const d = st.ledger.find((e) => e.kind === 'deal');
+    if (!d.caught) continue;
+    for (const t of E.rivals(st)) {
+      if (t.bankrupt) continue;
+      assert.ok(t.trust <= -1, `${t.name} trust ${t.trust}`);
+    }
+    return;
+  }
+  assert.fail('never caught');
+});
+
+test('helpers: incoming coins, the fee schedule, events that matter, no repeat notes', () => {
+  const st = dayWith(3, 5);
+  st.offers = [{ id: 1, rival: 1, give: { good: E.COINS, qty: 30 }, want: { good: 'wheat', qty: 1 }, plan: 'fair', answer: 'fair' }];
+  assert.equal(E.incomingCoins(st), 30);
+  const sched = E.feeSchedule(st, 3);
+  assert.equal(sched.length, 3);
+  assert.equal(sched[0].week, st.week + 1);
+  // Level 2 has no gold or spices: no gold rush, no pirates.
+  for (let seed = 1; seed < 40; seed++) {
+    const g = E.newGame({ level: 2, seed });
+    for (const id of Object.values(g.schedule)) assert.ok(E.eventMatters(g, id), id);
+  }
+});
+
+test('calls: no deal means the call is not used up', () => {
+  const st = dayWith(1, 9);
+  const t = E.rivals(st).find((x) => Object.keys(x.stock).some((g) => x.stock[g] > 0));
+  const p = E.player(st);
+  for (const g of Object.keys(p.stock)) p.stock[g] = 0;
+  p.cash = 0;
+  const r = E.callRival(st, t.id, Object.keys(t.stock).find((g) => t.stock[g] > 0));
+  assert.equal(r, 'nodeal');
+  assert.equal(st.called, false);
+});
+
+test('start bonus from the last level carries into the next', () => {
+  const st = E.newGame({ level: 2, seed: 1, bonus: 25 });
+  assert.equal(E.player(st).cash, BAL.startCash + 25);
 });

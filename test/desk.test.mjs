@@ -51,7 +51,25 @@ test('title and setup screens', () => {
   E.startWeek(st);
   check(Desk.titleScreen({ level: 1, unlocked: 1 }, { v: 1, state: st }, 'Click'), 'title continue');
   check(Desk.setupScreen(1, ['wheat']), 'setup');
-  check(Desk.setupScreen(3, []), 'setup 3');
+  check(Desk.setupScreen(3, [], 25), 'setup 3');
+  check(Desk.titleScreen({ level: 2, unlocked: 4, best: { 1: 1, 2: 2 } }, null, 'Tap'), 'title with cards');
+  check(Desk.menuScreen(st, { muted: true }), 'menu');
+  st.week = 14;
+  check(Desk.seasonScreen(st), 'season');
+  assert.equal(Desk.startBonus({ best: { 1: 1 } }, 2), 25);
+  assert.equal(Desk.startBonus({ best: { 1: 2 } }, 2), 10);
+  assert.equal(Desk.startBonus({ best: { 1: 3 } }, 2), 0);
+});
+
+test('result screens: unlock line for top 2, the rule for everyone else', () => {
+  for (const place of [1, 2, 3]) {
+    const st = E.newGame({ level: 1, seed: 2 });
+    E.startWeek(st);
+    st.result = { win: place === 1, reason: 'richest', place, week: 13 };
+    const html = Desk.resultScreen(st, { unlocked: place <= 2 ? 2 : 1, best: {} });
+    check(html, `result ${place}`);
+    assert.ok(place <= 2 ? /Level 2 unlocked/.test(html) : /top 2/.test(html), `place ${place}`);
+  }
 });
 
 test('HUD worth does not dip when you hand goods over during the day', () => {

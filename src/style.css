@@ -456,23 +456,27 @@ small,
 .face.gone {
   opacity: 0.45;
 }
-.trust {
+.mood {
   font-size: max(14px, 0.85em);
   padding: 0 0.4em;
   border: 1.5px solid currentColor;
   border-radius: 8px 3px 9px 4px;
+  white-space: nowrap;
 }
-.trust.t-3,
-.trust.t-2 {
+.mood.t-3,
+.mood.t-2 {
   color: var(--red);
 }
-.trust.t-1 {
+.mood.t-1 {
   color: #b7671e;
 }
-.trust.t1,
-.trust.t2,
-.trust.t3 {
+.mood.t1,
+.mood.t2,
+.mood.t3 {
   color: var(--green);
+}
+.mood.gone {
+  color: var(--ink-soft);
 }
 .ribbon {
   margin-left: auto;
@@ -544,16 +548,15 @@ small,
   opacity: 0.92;
 }
 .stamp {
-  position: absolute;
-  right: 0.6em;
-  top: 0.4em;
+  flex: 0 0 auto;
   font-family: var(--head);
-  font-size: 2em;
+  font-size: 1.6em;
+  line-height: 1.1;
   padding: 0 0.3em;
   border: 4px double currentColor;
   border-radius: 8px;
-  transform: rotate(-12deg);
-  opacity: 0.8;
+  transform: rotate(-8deg);
+  opacity: 0.85;
   pointer-events: none;
   animation: stampin 0.25s ease-out;
 }
@@ -568,7 +571,7 @@ small,
 }
 @keyframes stampin {
   from {
-    transform: scale(1.8) rotate(-12deg);
+    transform: scale(1.8) rotate(-8deg);
     opacity: 0;
   }
 }
@@ -743,7 +746,7 @@ small,
   margin-left: 0.3em;
 }
 .buy {
-  color: var(--red);
+  color: var(--blue);
 }
 .sell {
   color: var(--green);
@@ -906,7 +909,7 @@ small,
   opacity: 0.85;
 }
 #scene .stall-name {
-  font-family: var(--head);
+  font-family: var(--hand);
   text-anchor: middle;
   fill: var(--ink);
 }
@@ -985,6 +988,17 @@ small,
 }
 .banner.on {
   opacity: 1;
+  visibility: visible;
+}
+.banner:not(.on) {
+  visibility: hidden;
+  transition: opacity 0.4s, visibility 0s 0.4s;
+}
+.banner.caught {
+  color: var(--red);
+  font-size: 2.6em;
+  border-color: var(--red);
+  box-shadow: 4px 5px 0 var(--red);
 }
 
 /* ---- overlays ----------------------------------------------------------- */
@@ -1263,4 +1277,584 @@ small,
   position: sticky;
   bottom: 0;
   box-shadow: 0 -0.6em 0 0.2em var(--paper-hi);
+}
+
+/* ---- round 2: liars matter ------------------------------------------------ */
+
+.recline {
+  margin: 0.15em 0 0;
+}
+.rec {
+  font-size: max(14px, 0.85em);
+  white-space: nowrap;
+}
+.rec .h {
+  font-size: 1.15em;
+}
+.tagchip {
+  font-size: max(14px, 0.8em);
+  padding: 0 0.45em;
+  border: 2px dashed var(--blue);
+  color: var(--blue);
+  border-radius: 6px 10px 5px 9px;
+  white-space: nowrap;
+}
+.tagchip.ok {
+  border-style: solid;
+  background: #e7ecff;
+}
+.st {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  padding: 0.15em 0.2em;
+}
+.st small {
+  font-family: var(--hand);
+  font-size: max(13px, 0.52em);
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+.st small.risk {
+  font-weight: bold;
+}
+.st small.risk.low {
+  color: var(--green);
+}
+.st small.risk.medium {
+  color: #b7671e;
+}
+.st small.risk.high {
+  color: var(--red);
+}
+.act {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.act.stamps .small.bad {
+  flex: 1;
+}
+.decided {
+  padding: 0.1em 0.2em;
+}
+.decided .small {
+  flex: 1;
+  line-height: 1.2;
+}
+.count {
+  min-height: 36px;
+  padding: 0.1em 0;
+  font-size: max(14px, 0.9em);
+}
+.counted {
+  margin: 0.1em 0 0.3em;
+  font-weight: bold;
+}
+.town h3,
+.story h3 {
+  margin-bottom: 0.2em;
+}
+.fees {
+  margin-top: 0.5em;
+  color: var(--ink-soft);
+}
+.story ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.2em 0;
+}
+.story li {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dashed var(--rule);
+}
+.empty {
+  padding: 0.4em 0.8em;
+}
+.sticky.point {
+  border-left: 5px solid var(--blue);
+}
+.badge.star {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+/* market rows: wrap to fit any column */
+.mrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.mrow .mgood {
+  flex: 1 1 9em;
+  min-width: 0;
+}
+.mrow .mprice {
+  flex: 1 1 7em;
+  min-width: 0;
+}
+.mrow .mroom {
+  flex: 1 1 100%;
+}
+.mrow .mstep {
+  flex: 0 0 auto;
+}
+.mrow .mbtns {
+  flex: 1 1 15em;
+  gap: 0.35em;
+}
+.pair .buy small,
+.pair .sell small {
+  margin-left: 0.15em;
+}
+.mrow.special {
+  background: rgba(212, 160, 23, 0.12);
+}
+.mroom {
+  grid-area: room;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.8em;
+  color: var(--ink-soft);
+  line-height: 1.15;
+}
+.mroom .only {
+  color: var(--blue);
+}
+.mroom .spc {
+  color: #8a6400;
+  font-weight: bold;
+}
+.spline {
+  font-weight: bold;
+  color: #8a6400;
+}
+.mstep {
+  grid-area: step;
+}
+.qin {
+  width: 2.6em;
+  min-height: 40px;
+  text-align: center;
+  font: inherit;
+  font-size: 1.1em;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper-hi);
+  -moz-appearance: textfield;
+}
+.qin::-webkit-outer-spin-button,
+.qin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.mbtns {
+  grid-area: btns;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.pair {
+  display: flex;
+  flex: 1 1 7.2em;
+  gap: 0.25em;
+  min-width: 0;
+}
+.pair .buy,
+.pair .sell {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+.maxb {
+  min-height: var(--tap);
+  padding: 0 0.45em;
+  border: 2px solid var(--ink-soft);
+  border-radius: var(--sketch);
+  background: var(--paper);
+  font-size: max(13px, 0.85em);
+  white-space: nowrap;
+}
+
+/* rivals: guess a type */
+.typepick {
+  border: 2px dashed var(--blue);
+  border-radius: var(--sketch2);
+  padding: 0.4em;
+  margin: 0.3em 0;
+}
+.typeopt {
+  display: block;
+  width: 100%;
+  text-align: left;
+  min-height: var(--tap);
+  margin: 0.25em 0;
+  padding: 0.2em 0.5em;
+  border: 2px solid var(--ink);
+  border-radius: var(--sketch2);
+  background: var(--paper-hi);
+}
+.typeopt b {
+  font-family: var(--head);
+  font-weight: normal;
+  font-size: 1.15em;
+  margin-right: 0.4em;
+}
+.typeopt small {
+  color: var(--ink-soft);
+}
+.typeopt.on {
+  border-color: var(--blue);
+  background: #e7ecff;
+}
+
+/* title: the 1 with a base; level cards; a drawn how-to */
+.ring.one svg {
+  width: 0.55em;
+  height: 0.9em;
+  vertical-align: -0.1em;
+}
+.lvls {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.35em;
+  margin: 0.6em 0;
+}
+.lvl {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 4.2em;
+  padding: 0.2em 0.15em;
+  border: 2px solid var(--ink);
+  border-radius: var(--sketch2);
+  background: var(--paper);
+  line-height: 1.05;
+}
+.lvl b {
+  font-family: var(--head);
+  font-weight: normal;
+  font-size: 1.4em;
+}
+.lvl span {
+  font-size: max(13px, 0.72em);
+}
+.lvl small {
+  font-size: max(12px, 0.62em);
+  color: var(--ink-soft);
+}
+.lvl.on {
+  background: #fff6c8;
+  border: 3px solid var(--green);
+}
+.lvl.locked {
+  opacity: 0.6;
+  border-style: dashed;
+  background: repeating-linear-gradient(45deg, var(--paper-lo) 0 6px, var(--paper) 6px 12px);
+}
+.lvl .won,
+.lvl .best {
+  position: absolute;
+  top: -0.6em;
+  right: -0.3em;
+  font-size: max(12px, 0.6em);
+  padding: 0 0.3em;
+  background: var(--green);
+  color: #fff;
+  border-radius: 4px;
+  transform: rotate(6deg);
+}
+.lvl .best {
+  background: var(--blue);
+}
+.howto {
+  list-style: none;
+  padding: 0;
+}
+.howto li {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  gap: 0.6em;
+  align-items: center;
+  font-size: max(16px, 1em);
+  margin: 0.45em 0;
+}
+.hdraw {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15em;
+  font-size: 1.2em;
+  min-height: 2em;
+  border: 2px dashed var(--ink-soft);
+  border-radius: var(--sketch);
+  background: var(--paper);
+}
+.hdraw .face {
+  width: 1.3em;
+  height: 1.6em;
+}
+.pill {
+  font-style: normal;
+  font-family: var(--head);
+  font-size: 0.6em;
+  padding: 0 0.25em;
+  border: 2px solid currentColor;
+  border-radius: 5px;
+}
+.pill.fair {
+  color: var(--green);
+}
+.pill.cheat {
+  color: var(--red);
+}
+.pill.no {
+  color: var(--ink);
+}
+
+/* setup: no orphan cards; the start button in its own sticky footer */
+.setup-sheet [data-act='start'] {
+  position: static;
+  box-shadow: 3px 4px 0 var(--gold);
+}
+.sticky-foot {
+  position: sticky;
+  bottom: -1.2em;
+  margin: 0 -1.3em -1.2em;
+  padding: 0.4em 1.3em 0.8em;
+  background: linear-gradient(to bottom, rgba(251, 246, 234, 0), var(--paper-hi) 0.6em);
+}
+.pick .pt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+@media (min-aspect-ratio: 5/4) {
+  .setup-sheet .picks {
+    grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+  }
+}
+
+/* result + menu + season break */
+.bigstamp.mid {
+  color: var(--blue);
+}
+.unlock {
+  font-size: 1.1em;
+}
+.menu-sheet .big,
+.season-sheet .big {
+  margin: 0.45em 0;
+}
+.menu-btn {
+  position: relative;
+}
+.muted-dot {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--red);
+}
+/* the corner sound button never sits on a heading */
+.sheet > h1,
+.sheet > h2,
+.sheet > .kicker {
+  padding-left: 2.4em;
+  padding-right: 2.4em;
+}
+
+/* scene extras */
+#scene .moodb-c {
+  stroke: var(--ink);
+  stroke-width: 1.8;
+}
+#scene .moodb-f {
+  stroke: var(--ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+#scene .boarded {
+  fill: #d9cdb0;
+}
+#scene .boarded-label {
+  fill: var(--paper-hi);
+  stroke: var(--ink);
+  stroke-width: 1.2;
+}
+#scene .ros-disc {
+  fill: var(--gold);
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+#scene .ros-tail {
+  fill: #c0392b;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+#scene .ros-t {
+  font-family: var(--head);
+  text-anchor: middle;
+  fill: var(--ink);
+}
+#scene .missing {
+  font-family: var(--head);
+  text-anchor: middle;
+  fill: var(--red);
+}
+#scene .sun,
+#scene .moon {
+  transition: opacity 0.8s;
+}
+#scene.night .sun,
+#scene[data-sky='rain'] .sun,
+#scene[data-sky='storm'] .sun,
+#scene[data-sky='snow'] .sun {
+  opacity: 0;
+}
+#scene[data-sky='cloud'] .sun,
+#scene[data-sky='cold'] .sun {
+  opacity: 0.45;
+}
+#scene:not(.night) .moon {
+  opacity: 0;
+}
+#scene .ground,
+#scene .hills {
+  transition: fill 1.2s;
+}
+#scene.night .ground {
+  fill: #a9a08b;
+}
+#scene.night .hills {
+  fill: #8f8a7e;
+}
+#scene.night .hills.far {
+  fill: #7e7a72;
+}
+
+/* phones: give the notebook more room during the day */
+@media (max-aspect-ratio: 23/20) {
+  .app {
+    transition: grid-template-rows 0.3s;
+  }
+  .app.phase-day {
+    grid-template-rows: 27% 1fr;
+  }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 23/20) {
+  .app.phase-day {
+    grid-template-columns: 1fr min(58vw, 520px);
+  }
+  .hud-date b {
+    font-size: 1em;
+  }
+  .hud-stats {
+    gap: 0.4em;
+  }
+  .stat b {
+    font-size: 1.05em;
+  }
+  .act {
+    min-height: 50px;
+  }
+  .st {
+    min-height: 46px;
+  }
+  .setup-sheet .picks {
+    gap: 0.35em;
+    margin: 0.4em 0;
+  }
+  .setup-sheet .pick {
+    flex-direction: row;
+    gap: 0.3em;
+    padding: 0.2em 0.3em;
+  }
+  .setup-sheet .pick .pt {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .setup-sheet .gi.gi-lg {
+    width: 1.8em;
+    height: 1.8em;
+  }
+  .setup-sheet .pick b {
+    font-size: 1.05em;
+  }
+  .lvls {
+    grid-template-columns: repeat(10, 1fr);
+  }
+  .lvl small,
+  .lvl span {
+    display: none;
+  }
+  .lvl {
+    min-height: 2.4em;
+  }
+}
+/* tablets: bigger labels on the offer buttons */
+@media (min-width: 700px) and (min-height: 700px) {
+  .st {
+    font-size: 1.5em;
+  }
+  .st small {
+    font-size: max(14px, 0.5em);
+  }
+}
+
+/* short landscape phones: one whole offer card above the fold */
+@media (max-height: 460px) and (min-aspect-ratio: 23/20) {
+  .tab {
+    min-height: 34px;
+    font-size: 0.95em;
+  }
+  .card {
+    padding: 0.35em 0.6em;
+    margin: 0.15em 0 0.5em;
+  }
+  .offer header {
+    gap: 0.25em 0.4em;
+  }
+  .offer .face {
+    width: 1.6em;
+    height: 2em;
+  }
+  .offer header b {
+    font-size: 1.15em;
+  }
+  .swap {
+    margin: 0.15em 0 0;
+  }
+  .side {
+    flex-direction: row;
+    flex-wrap: wrap;
+    column-gap: 0.35em;
+    align-items: baseline;
+  }
+  .side .what {
+    order: 3;
+    flex-basis: 100%;
+    font-size: 1.05em;
+  }
+  .side small {
+    order: 2;
+  }
+  .side small::before {
+    content: '· ';
+  }
+  .verdict {
+    margin: 0 0 0.1em;
+  }
+  .count {
+    min-height: 30px;
+  }
+  .counted {
+    margin: 0;
+  }
 }

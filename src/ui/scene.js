@@ -87,6 +87,10 @@ export function createScene(svg) {
   let reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   let wxParticles = [];
   let wxKind = 'none';
+  let snapNext = false;
+  let podiumOn = false;
+  const MOOD_FILL = ['#f1b8ad', '#f1b8ad', '#f3d3a4', '#ece6d6', '#cfe5bd', '#b5dba0', '#b5dba0'];
+  const MOOD_MOUTH = ['M-4 4q4 -4 8 0', 'M-4 4q4 -4 8 0', 'M-4 3.5q4 -2 8 0', 'M-4 3h8', 'M-4 2q4 3 8 0', 'M-4.5 1.5q4.5 5 9 0', 'M-4.5 1.5q4.5 5 9 0'];
 
   // -------------------------------------------------------------------------
   // Layout
@@ -176,10 +180,14 @@ export function createScene(svg) {
   function stallSvg(g, w, h, color, name, goods, closed) {
     const s = [];
     if (closed) {
-      s.push(`<path class="plot" d="M${f1(-w / 2)} 0h${f1(w)}" />`);
-      s.push(`<path class="ink thin" d="M${f1(-w * 0.15)} 0v${f1(-h * 0.45)}M${f1(-w * 0.3)} ${f1(-h * 0.45)}h${f1(w * 0.3)}v${f1(-h * 0.18)}h${f1(-w * 0.3)}z" />`);
-      s.push(`<text class="stall-name" x="${f1(-w * 0.15)}" y="${f1(-h * 0.5)}" font-size="${f1(h * 0.13)}">${name}</text>`);
-      s.push(`<text class="stall-name gone" x="${f1(w * 0.18)}" y="${f1(-h * 0.06)}" font-size="${f1(h * 0.12)}">gone</text>`);
+      // Boarded up where the stall stood: the counter, two planks, the name, CLOSED.
+      const top = -h * 0.45;
+      s.push(`<path class="boarded" d="M${f1(-w / 2)} ${f1(top)}h${f1(w)}v${f1(-top)}h${f1(-w)}z" />`);
+      s.push(`<path class="ink thin" d="M${f1(-w / 2)} ${f1(top)}h${f1(w)}v${f1(-top)}h${f1(-w)}zM${f1(-w / 2 + 2)} ${f1(top + 3)}L${f1(w / 2 - 2)} -3M${f1(w / 2 - 2)} ${f1(top + 3)}L${f1(-w / 2 + 2)} -3" />`);
+      const fs = Math.max(11, h * 0.15);
+      s.push(`<rect class="boarded-label" x="${f1(-w * 0.26)}" y="${f1(-h * 0.14 - fs * 0.95)}" width="${f1(w * 0.52)}" height="${f1(fs * 1.25)}" rx="2" />`);
+      s.push(`<text class="stall-name" x="0" y="${f1(-h * 0.14)}" font-size="${f1(fs)}">${name}</text>`);
+      s.push(`<text class="stall-name gone" x="0" y="${f1(top - h * 0.05)}" font-size="${f1(Math.max(10, h * 0.12))}">CLOSED</text>`);
       g.innerHTML = s.join('');
       return;
     }
@@ -255,7 +263,8 @@ export function createScene(svg) {
         stalls.set(t.id, s);
       }
       s.home = { x, y: y - h * 0.2 };
-      s.figScale = (h * 0.95) / 104;
+      // Head and shoulders show between the counter and the awning, never through it.
+      s.figScale = (h * 0.56) / 104;
       s.w = w;
       s.h = h;
       const grp = el('g', { transform: `translate(${f1(x)} ${f1(y)})`, class: 'stall', 'data-id': t.id }, backLayer);
@@ -264,6 +273,13 @@ export function createScene(svg) {
       s.figSlot = el('g', {}, grp);
       s.counter = el('g', { class: 'counter-g' }, grp);
       if (!t.bankrupt || s.leaving) s.counter.innerHTML = counterSvg(w, h, t.name, Object.keys(t.stock).filter((k) => t.stock[k] > 0));
+      if (!t.bankrupt) {
+        // Mood badge on the awning: how they feel about you, big enough to read on a phone.
+        const r = Math.max(10, h * 0.12);
+        const k = Math.max(0, Math.min(6, t.trust + 3));
+        const mb = el('g', { class: 'moodb', transform: `translate(${f1(w * 0.3)} ${f1(-h + h * 0.11)}) scale(${f1(r / 10)})` }, grp);
+        mb.innerHTML = `<circle r="10" fill="${MOOD_FILL[k]}" class="moodb-c"/><path d="M-3.5 -2.5h.5M3 -2.5h.5" class="moodb-f"/><path d="${MOOD_MOUTH[k]}" class="moodb-f" fill="none"/>`;
+      }
       s.group = grp;
       s.x = x;
       s.y = y;
@@ -292,7 +308,7 @@ export function createScene(svg) {
       if (!you) you = createFigure(me, 99);
       const slot = el('g', {}, yg);
       slot.appendChild(you.el);
-      you.scale = g.youScale * 0.92;
+      you.scale = g.youScale * 0.58;
       you.x = -yw * 0.18;
       you.y = -yh * 0.2;
       you.facing = 1;
@@ -300,6 +316,12 @@ export function createScene(svg) {
       placeFigure(you);
       const ctr = el('g', { class: 'counter-g' }, yg);
       ctr.innerHTML = counterSvg(yw, yh, 'YOU', Object.keys(me.stock).filter((k) => me.stock[k] > 0));
+      if (podiumOn) {
+        // A winner's rosette on the counter.
+        const pr = Math.max(14, yh * 0.16);
+        const pg = el('g', { class: 'rosette', transform: `translate(${f1(yw * 0.34)} ${f1(-yh * 0.3)})` }, yg);
+        pg.innerHTML = `<path d="M${f1(-pr * 0.5)} 0l${f1(-pr * 0.3)} ${f1(pr * 1.6)}l${f1(pr * 0.45)} ${f1(-pr * 0.35)}l${f1(pr * 0.35)} ${f1(pr * 0.45)}zM${f1(pr * 0.5)} 0l${f1(pr * 0.3)} ${f1(pr * 1.6)}l${f1(-pr * 0.45)} ${f1(-pr * 0.35)}l${f1(-pr * 0.35)} ${f1(pr * 0.45)}z" class="ros-tail"/><circle r="${f1(pr)}" class="ros-disc"/><text y="${f1(pr * 0.35)}" font-size="${f1(pr)}" class="ros-t">1st</text>`;
+      }
       youStall = { x: W / 2, y: g.youY, w: yw, h: yh };
     }
     // Re-place visitors at their slots.
@@ -324,10 +346,11 @@ export function createScene(svg) {
     const g = geometry();
     const side = slot % 2 === 0 ? -1 : 1;
     const k = Math.floor(slot / 2);
-    const scale = g.youScale * 0.85;
-    const off = youStall.w / 2 + 104 * scale * (0.25 + 0.42 * k);
-    let x = W / 2 + side * off;
-    x = Math.max(104 * scale * 0.3, Math.min(W - 104 * scale * 0.3, x));
+    // Two fixed spots each side of your stall; shrink the visitors if the sides are narrow.
+    const room = W / 2 - youStall.w / 2;
+    const scale = Math.min(g.youScale * 0.85, room / (104 * 0.82));
+    const step = 104 * scale * 0.4;
+    const x = W / 2 + side * (youStall.w / 2 + step * (0.55 + k));
     return { x, y: g.youY - 2, scale };
   }
 
@@ -523,7 +546,46 @@ export function createScene(svg) {
 
   const api = {
     layout,
-    /** Sync stalls with the traders (names, goods, faces, bankrupt). */
+    /** The next setTime jumps straight to its sky (a new game never fades in from night). */
+    snap() {
+      snapNext = true;
+    },
+    /** A winner's rosette on your counter. */
+    podium(on) {
+      podiumOn = !!on;
+      rebuildStalls();
+    },
+    /** Your goods slide from your stall to a visitor; a short delivery shows what's missing. */
+    handoff(id, good, sent, promised) {
+      const s = stalls.get(id);
+      if (!s || reduce) return;
+      const g = geometry();
+      const from = { x: youStall.x, y: youStall.y - youStall.h * 0.5 };
+      const atFront = s.fig.el.parentNode === frontLayer;
+      const to = atFront ? { x: s.fig.x, y: s.fig.y - 60 * s.fig.scale } : { x: s.x, y: s.y - s.h * 0.5 };
+      const n = Math.min(5, Math.max(1, sent));
+      const size = Math.max(0.7, g.youScale * 0.45);
+      for (let i = 0; i < n; i++) {
+        const item = el('g', { class: 'handoff' }, bubbles);
+        item.innerHTML = goodGlyph(good === 'coins' ? 'coins' : good, size);
+        const delay = i * 90;
+        const dx = (i - (n - 1) / 2) * 10 * size;
+        setTimeout(() => {
+          tween(520, (k) => {
+            const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+            const x = from.x + (to.x - from.x) * e + dx;
+            const y = from.y + (to.y - from.y) * e - Math.sin(k * Math.PI) * 30 * size;
+            item.setAttribute('transform', `translate(${f1(x)} ${f1(y)})`);
+          }, () => setTimeout(() => item.remove(), 250));
+        }, delay);
+      }
+      if (sent < promised) {
+        const fs = Math.max(13, Math.min(20, H * 0.05));
+        const miss = el('text', { class: 'missing', x: f1(from.x), y: f1(from.y - 18), 'font-size': f1(fs) }, bubbles);
+        miss.textContent = `kept ${promised - sent}`;
+        setTimeout(() => miss.remove(), 1400);
+      }
+    },
     setTraders(list) {
       const before = traders.map((t) => t.id).join();
       traders = list;
@@ -544,18 +606,26 @@ export function createScene(svg) {
       skyFrom = cur;
       skyTo = phase === 'night' ? NIGHT : SKIES[skyLook][phase === 'dawn' ? 'dawn' : 'day'];
       skyK = changed ? 0 : 1;
+      // Sun low left at dawn, high right by day (clear of the week banner); the
+      // moon high left at night. Only one is ever out (CSS hides the other).
       if (phase === 'dawn') {
         sunTarget = Math.PI - 0.32;
-        moonTarget = -0.5;
+        moonTarget = Math.PI - 0.6;
       } else if (phase === 'day') {
-        sunTarget = Math.PI / 2 + 0.15;
-        moonTarget = -0.5;
+        sunTarget = 0.55;
+        moonTarget = Math.PI - 0.6;
       } else {
-        sunTarget = -0.35;
+        sunTarget = Math.PI - 0.32;
         moonTarget = Math.PI - 0.6;
       }
-      if (moonA < 0 && phase === 'night') moonA = Math.PI + 0.3; // rise from the left
       if (phase === 'dawn' && sunA < 0.5) sunA = Math.PI + 0.3; // a new sun from the left
+      if (snapNext) {
+        snapNext = false;
+        skyK = 1;
+        skyFrom = skyTo;
+        sunA = sunTarget;
+        moonA = moonTarget;
+      }
       svg.classList.toggle('tense', mood === 'tense');
       svg.classList.toggle('night', phase === 'night');
       resetWeather();

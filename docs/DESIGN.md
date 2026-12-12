@@ -42,7 +42,8 @@ Offers left unanswered when you tap Next count as No (the Next button says so if
 ### Prices
 - `price = base × target × noise`, rounded to a whole coin and clamped to 0.3×–4× base, never below 1.
 - `target` = the product of the week's fixed beat and every random event in force. When a good has no effect on it, its multiplier eases back toward 1 by 30% a week. Noise is ±8% a week.
-- Market: buy at `ceil(price × 1.10)`, sell at `floor(price × 0.90)`.
+- Market: buy at `ceil(price × 1.15)`, sell at `floor(price × 0.85)`. **Capped:** each week the market sells you, and buys from you, at most `max(2, round(25 / base))` of each good. Some goods are **rival-only** (you can't buy them at the market): herbs in level 1; herbs and iron in level 2; herbs, spices and gold from level 3. Uniques sell one a week and are never for sale. The cap is what makes rival deals the main way to make money (round 2).
+- **Something in town every week:** half the weeks a tip about one rival (a true trait: "Rex counts every delivery", "Lu has never shorted anyone"), otherwise a buyer special (+30% for 3 of a good you hold) or a peddler special (−25%, 3 units).
 - **Net worth** = cash + goods at today's price − any loan owed.
 
 ### Offers
@@ -52,13 +53,16 @@ Offers left unanswered when you tap Next count as No (the Next button says so if
 - They may pay coins instead of goods (25%), or, when you hold nothing they want, sell you goods for coins.
 
 ### Cheating, catching, spoilage
-- **You cheat:** you deliver 60% of your side, rounded down, always at least 1 short. Only possible on promises of 2 or more.
-- At night the rival may count it: the chance is their type's catch rate (10%–80%). **Caught:** they keep their whole side, your shorted delivery is gone, their trust in you drops by 2, and a Gossip tells everyone (every rival −1). **Not caught:** you profit and they think it was fair.
+- **You cheat:** you deliver `min(ceil(q × 0.6), q − 1)` of a promise of q (2→1, 3→2, 5→3, 10→6). Only possible on promises of 2 or more.
+- At night the rival may count it. The chance is `type catch rate × mood factor × size factor`, clamped 3%–95%. Mood factor by trust −3…+3: 1.7, 1.5, 1.25, 1, 0.8, 0.6, 0.45 (friendly rivals count less). Size factor: the share you held back over 0.4, clamped 0.75–1.3. **Caught:** they pay only for what arrived, at half (`floor(their side × sent / promised × 0.5)`), and their trust drops by 1. A Gossip tells everyone (every rival −1). **Not caught:** you profit and they think it was fair.
+- **The Cheat button shows the risk** ("risk Low ~12%"). It uses only what you can see: a Bayesian guess over the level's types, replaying each type's strategy against your record with that rival (who shorted whom) and the catches so far. Bands: Low under 25%, Medium under 50%, High above. A confirmed type guess makes it exact. The simulator checks the bands match what happens (BALANCE.md).
+- **Count their goods** (costs `max(2, round(fee × 0.4))` coins), before you answer: if they meant to short you, you see it, and they hand over everything. Their record shows ✗ (tried).
 - **They cheat:** you always find out at night ("Rex shorted you 2 Fish!"), because it has to be readable.
 - **Spoilage** (level 5 on): 5% of deliveries of 2+ units lose one unit on the road. On your side, a rival may read that as a cheat. On theirs, the ledger says "1 Fish short. Spoiled on the road, or shorted?"
 
 ### Trust (−3 to +3, start 0)
-- A deal they think was fair: +1. A caught cheat: −2. Shown only as a face: big smile (+2, +3), smile (+1), flat (0), frown (−1), scowl (−2, −3).
+- A deal they think was fair: +1. A caught cheat: −1. Shown as **mood** (a face badge on their awning and a "Mood: Friendly" pill), never as honesty. Their **record** with you (✓ fair, ✗ shorted you, ! caught your cheat) sits next to it on every card, so a friendly face beside ✗✗✗ is never hidden.
+- **Guess their type** on the Rivals tab. The guess is checked after 3 more deals with them (or when they go bust): right pays `10 + 1.5 × fee` coins and makes their risk exact; wrong clears it and locks guessing that rival for 3 weeks.
 - Trust −1: they visit half as often. Trust −2 or lower: they stop coming, unless they mean to cheat you (a Shark, a Dice, a grudge-holding Stonewall), and they won't answer calls.
 - Forgiving types (Honest, Echo, Softie, Dice, Whale, Hoarder, Panic Seller, Gossip) warm back up by 1 every 4 weeks. Stonewall and Sniffer never do.
 
@@ -75,7 +79,8 @@ One a week. Choose a rival (trust −1 or better) and a good on their stall. The
 - **Win early:** every rival is bankrupt.
 - **Win at the end:** highest net worth after the last week's night. 2nd or 3rd is a finishing place, not a win.
 - **Lose:** bankrupt. The result screen flips every rival's card and shows your best week.
-- Win a level to unlock the next. Lose, and you replay it with a new seed.
+- **A top-2 finish unlocks the next level** (not a bust). Your best finish gives a head start in the next level: 1st +25 coins, 2nd +10. Every level card is on the menu from the start, locked ones with their rule.
+- Levels longer than 13 weeks stop for a **season card** at weeks 14, 27 and 40 ("Season 2 of 4 · Summer"): the game saves every week, so it's a natural place to stop.
 
 ### Rivals offscreen
 Each night rivals meet in pairs (3 rounds, plus one extra "hunting" round for each Shark, who picks someone still trusting it) and play a prisoner's dilemma with the same type strategies they use on you. Both fair: +R each. One cheats: the victim catches it with its usual catch odds; caught, the cheater forfeits its delivery (as you do); missed, +T / −S. Both cheat: −P each. Stakes grow slower than the fee (`fee^0.6`), shrink by 30% in tense weeks, and every stall also earns a little from townsfolk. Half of those cheats leak out as card notes ("shorted Bea", "caught shorting Mo"), which is a tell for you.
@@ -111,7 +116,7 @@ Types are shuffled onto names every run. Every game has exactly one Shark (two i
 | Ida | round glasses | plum `#8e5bb5` |
 | Tam | pipe | walnut `#8d6e63` |
 | Lu | umbrella | sky `#3a86c8` |
-| Oz | big sack | orange `#e07a2f` |
+| Ned | big sack | orange `#e07a2f` (was Oz, which read as "O3" in the hand font) |
 | Kit | bow tie | rose `#d6588f` |
 | You | pencil behind the ear | indigo `#2f3e9e` |
 

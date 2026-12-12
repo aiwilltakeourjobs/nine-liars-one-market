@@ -8,26 +8,54 @@
 export const BAL = {
   startCash: 50,
   stockValuePerGood: 60, // each picked good starts as about this many coins of stock
-  buySpread: 1.1, // market ask = price * 1.10 (rounded up)
-  sellSpread: 0.9, // market bid = price * 0.90 (rounded down)
+  buySpread: 1.15, // market ask = price * 1.15 (rounded up)
+  sellSpread: 0.85, // market bid = price * 0.85 (rounded down)
   fireSale: 0.5, // forced night sale pays half the price
   ease: 0.3, // prices ease back toward base by this share a week once an effect ends
   noise: 0.08, // weekly price wobble, +-8%
   clampLo: 0.3,
   clampHi: 4,
-  cheatKeep: 0.6, // a cheat delivers 60% (rounded down), always at least 1 short
+  cheatKeep: 0.6, // a cheat delivers 60% (rounded up), always at least 1 short
+  // Catching a cheat. Chance = type.catch x trustCatch[their trust in you] x how
+  // much is missing (short share / shortRef, clamped 0.75..1.3). Trusting
+  // rivals barely count; wary ones count every coin.
+  trustCatch: [1.7, 1.5, 1.25, 1, 0.8, 0.6, 0.45],
+  shortRef: 0.4,
+  // Caught: they still pay for what actually arrived, at this share. Costly, not ruinous.
+  caughtPay: 0.5,
+  // Counting a rival's goods before you answer: coins = max(inspectMin, fee x inspectK).
+  inspectK: 0.4,
+  inspectMin: 2,
+  // Exposed bluff: 'walk' = they back off and leave (your record shows it);
+  // 'fix' = they hand over the full amount after all.
+  exposeMode: 'fix',
+  trustCaughtLow: -1, // trust lost when caught (a Gossip spreads -1 more)
+  // The market takes about this many coins' worth (at base price) of each good
+  // per week, each way. Bigger trades go through rivals.
+  marketCapCoins: 25,
+  // Tagging a rival's type: checked after tagDeals more deals; right pays
+  // tagRewardBase + tagRewardK x fee. A wrong tag locks that rival for tagLockWeeks.
+  tagDeals: 3,
+  tagRewardBase: 10,
+  tagRewardK: 1.5,
+  tagLockWeeks: 3,
+  // Weekly specials: a buyer pays this much over price, a peddler sells this much under, for a few units.
+  specialUp: 1.3,
+  specialDown: 0.75,
+  specialQty: 3,
   // Deals with the player: size in coins = (dealBase + dealK * fee) * 0.8..1.3,
   // so deals grow with the stall fee through the year.
+  genShift: -0.04, // added to every type's generosity (difficulty knob)
   dealBase: 12,
   dealK: 3,
   // Rival-to-rival deals offscreen (a prisoner's dilemma per meeting), as
   // fractions of the stake (pdK * fee). Both fair: each +R. One cheats: +T / -S. Both cheat: -P each.
   pdK: 1.8,
   pdExp: 0.6, // rival income scales with fee^pdExp (normalised at fee 8)
-  townK: 0.3, // every rival's own customers, in the same units
+  townK: 0.45, // every rival's own customers, in the same units
   pdR: 0.45,
   pdT: 0.8,
-  pdS: 2.4,
+  pdS: 2.0,
   pdP: 0.4,
   pdRounds: 3,
   hoardShare: 0.15,
@@ -37,9 +65,8 @@ export const BAL = {
   forgiveWeeks: 4,
   // Rivals turn wanted goods into cash at this premium (their own customers).
   wantPremium: [1.2, 1.4],
-  // Trust (-3..3): a fair deal +1, a caught cheat -2, Gossip spreads -1.
+  // Trust (-3..3): a fair deal +1, a caught cheat trustCaughtLow, Gossip spreads -1.
   trustFair: 1,
-  trustCaught: -2,
   // Loan from the Moneylender (rewarded ad): fee + this cushion, 20% interest, 8 weeks.
   loanCushion: 40,
   loanRate: 0.2,
@@ -143,18 +170,18 @@ export const EVENTS = {
 export const EVENTS_L1 = ['rats', 'plague', 'boom', 'wedding', 'catch'];
 
 // ---------------------------------------------------------------------------
-// Rival types. catch = chance they notice your cheat. visit = how often they
+// Rival types. catch = base chance they notice your cheat (see BAL.trustCatch). visit = how often they
 // walk up. gen = how generous their offers are (value they give / value they
 // ask). Strategy names are implemented in rivals.js.
 
 export const TYPES = {
-  honest: { name: 'The Honest', blurb: 'Always fair. Often goes broke to Sharks.', strat: 'fair', catch: 0.1, visit: 1, gen: 1.2, forgive: true },
-  shark: { name: 'The Shark', blurb: 'Always cheats.', strat: 'cheat', catch: 0.5, visit: 1.3, gen: 1.35, pd: 1.25, extraRounds: 1 },
-  echo: { name: 'The Echo', blurb: 'Does whatever you did to them last time.', strat: 'echo', catch: 0.4, visit: 1, gen: 1.2, forgive: true, pd: 0.9 },
+  honest: { name: 'The Honest', blurb: 'Always fair. Often goes broke to Sharks.', strat: 'fair', catch: 0.15, visit: 1, gen: 1.2, forgive: true },
+  shark: { name: 'The Shark', blurb: 'Always cheats.', strat: 'cheat', catch: 0.5, visit: 1.3, gen: 1.22, pd: 1.25, extraRounds: 1 },
+  echo: { name: 'The Echo', blurb: 'Does whatever you did to them last time.', strat: 'echo', catch: 0.35, visit: 1, gen: 1.2, forgive: true, pd: 0.9 },
   stonewall: { name: 'The Stonewall', blurb: 'Fair until you cheat once. Then never again.', strat: 'grudge', catch: 0.6, visit: 1, gen: 1.2 },
   sniffer: { name: 'The Sniffer', blurb: 'Tests you early. Cheats you forever if you never hit back.', strat: 'sniffer', catch: 0.8, visit: 1, gen: 1.2 },
-  softie: { name: 'The Softie', blurb: 'Only hits back after two cheats in a row.', strat: 'tf2t', catch: 0.4, visit: 1, gen: 1.2, forgive: true },
-  dice: { name: 'The Dice', blurb: 'Fair or cheat: a coin flip every time.', strat: 'random', catch: 0.3, visit: 1, gen: 1.25, forgive: true },
+  softie: { name: 'The Softie', blurb: 'Only hits back after two cheats in a row.', strat: 'tf2t', catch: 0.3, visit: 1, gen: 1.2, forgive: true },
+  dice: { name: 'The Dice', blurb: 'Fair or cheat: a coin flip every time.', strat: 'random', catch: 0.25, visit: 1, gen: 1.25, forgive: true },
   whale: { name: 'The Whale', blurb: 'Fair, rarely visits, overpays big.', strat: 'fair', catch: 0.2, visit: 0.35, gen: 1.6, forgive: true },
   hoarder: { name: 'The Hoarder', blurb: 'Copies you. Buys up goods before shortages.', strat: 'echo', catch: 0.5, visit: 1, gen: 1.15, hoards: true, forgive: true, pd: 0.8 },
   panic: { name: 'The Panic Seller', blurb: 'Fair. Dumps stock cheap on bad news.', strat: 'fair', catch: 0.3, visit: 1, gen: 1.15, panics: true, forgive: true },
@@ -171,7 +198,7 @@ export const RIVAL_LOOKS = [
   { name: 'Ida', prop: 'glasses', color: '#8e5bb5' },
   { name: 'Tam', prop: 'pipe', color: '#8d6e63' },
   { name: 'Lu', prop: 'umbrella', color: '#3a86c8' },
-  { name: 'Oz', prop: 'sack', color: '#e07a2f' },
+  { name: 'Ned', prop: 'sack', color: '#e07a2f' },
   { name: 'Kit', prop: 'bowtie', color: '#d6588f' },
 ];
 
@@ -188,27 +215,27 @@ export const LEVELS = [
   {
     n: 1, title: 'First Spring', weeks: 13, rivals: 4, fixedTypes: ['honest', 'shark', 'echo', 'hoarder'],
     catalog: CATALOG_6, pick: 3, forecast: 1, eventChance: 0.2, events: EVENTS_L1, visitors: 3,
-    fee: { start: 6, step: 2, every: 2 }, spoil: 0, uniques: [], rivalBoost: 1, pdMult: 0.45, genBonus: 0.1,
+    fee: { start: 6, step: 2, every: 2 }, spoil: 0, uniques: [], rivalBoost: 1, pdMult: 0.7, genBonus: -0.05, rivalOnly: ['herbs'],
   },
   {
     n: 2, title: 'Spring and Summer', weeks: 26, rivals: 6, pool: ['honest', 'shark', 'echo', 'hoarder', 'stonewall', 'sniffer'],
     catalog: CATALOG_8, pick: 4, forecast: 0.9, eventChance: 0.3, visitors: 3,
-    fee: { start: 6, step: 2, every: 3 }, spoil: 0, uniques: [], rivalBoost: 1,
+    fee: { start: 6, step: 2, every: 3 }, spoil: 0, uniques: [], rivalBoost: 1, rivalOnly: ['herbs', 'iron'], genBonus: -0.03,
   },
   {
     n: 3, title: 'First Year', weeks: 52, rivals: 9, pool: BASE_POOL,
     catalog: CATALOG_10, pick: 5, forecast: 0.85, eventChance: 0.3, visitors: 3,
-    fee: { start: 6, step: 2, every: 4, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1,
+    fee: { start: 6, step: 2, every: 4, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'],
   },
   {
     n: 4, title: 'Big Spenders', weeks: 52, rivals: 9, pool: [...BASE_POOL, 'whale', 'panic'],
     catalog: CATALOG_10, pick: 5, forecast: 0.85, eventChance: 0.33, visitors: 3,
-    fee: { start: 6, step: 2, every: 3, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1,
+    fee: { start: 6, step: 2, every: 3, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'],
   },
   {
     n: 5, title: 'Loose Lips', weeks: 52, rivals: 9, pool: [...BASE_POOL, 'whale', 'panic', 'gossip'],
     catalog: CATALOG_10, pick: 5, forecast: 0.7, eventChance: 0.35, visitors: 3,
-    fee: { start: 6, step: 2, every: 3, winter: true }, spoil: 0.05, uniques: ['pearl', 'saffron'], rivalBoost: 1,
+    fee: { start: 6, step: 2, every: 3, winter: true }, spoil: 0.05, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'],
   },
 ];
 for (let n = 6; n <= 9; n++) {
