@@ -1,0 +1,55 @@
+// Render every desk page for whole simulated years: no throws, no "undefined"
+// or "NaN" in the text the player reads. The desk builds HTML strings, so no DOM.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as E from '../src/core/engine.js';
+import * as Desk from '../src/ui/desk.js';
+import { ledgerLines, headline, forecast } from '../src/ui/text.js';
+import { BOTS } from '../tools/sim/bots.mjs';
+
+const ui = { tab: 'today', qty: {}, calling: null, hints: { dawn: 'show', offer: 'show', fee: 'show', night: 'show', market: 'show' }, muted: false };
+const bad = /undefined|NaN|\[object/;
+
+function check(html, where) {
+  assert.ok(typeof html === 'string' && html.length > 0, where);
+  const text = html.replace(/<[^>]+>/g, ' ');
+  assert.ok(!bad.test(text), `${where}: ${text.match(bad)?.[0]} in ${text.slice(Math.max(0, text.search(bad) - 80), text.search(bad) + 40)}`);
+}
+
+for (const level of [1, 3, 5, 10]) {
+  test(`desk renders cleanly through level ${level}`, () => {
+    for (let seed = 1; seed <= 3; seed++) {
+      const st = E.newGame({ level, seed: seed * 101 });
+      while (!st.result) {
+        E.startWeek(st);
+        if (st.result) break;
+        for (const page of [Desk.today, Desk.market, Desk.rivalsPage, Desk.hud, Desk.tabs]) check(page(st, ui), `L${level} w${st.week} dawn ${page.name}`);
+        assert.ok(headline(st).title);
+        forecast(st);
+        E.openDay(st);
+        st.called = false;
+        const t = E.aliveRivals(st).find((x) => Object.values(x.stock).some((q) => q > 0));
+        if (t) E.callRival(st, t.id, Object.keys(t.stock).find((g) => t.stock[g] > 0));
+        for (const page of [Desk.today, Desk.market, Desk.rivalsPage]) check(page(st, { ...ui, calling: t?.id }), `L${level} w${st.week} day ${page.name}`);
+        (seed === 2 ? BOTS.cheat : BOTS.smart)(st);
+        E.endDay(st);
+        if (st.pendingBust) {
+          check(Desk.bustPrompt(st, true), 'bust prompt');
+          E.playerBust(st);
+        }
+        for (const l of ledgerLines(st)) assert.ok(!bad.test(l.text), l.text);
+        check(Desk.today(st, ui), `L${level} w${st.week} night`);
+      }
+      check(Desk.resultScreen(st, { unlocked: 2, level: 1 }), 'result');
+    }
+  });
+}
+
+test('title and setup screens', () => {
+  check(Desk.titleScreen({ level: 3, unlocked: 3 }, null, 'Tap'), 'title');
+  const st = E.newGame({ level: 1, seed: 1 });
+  E.startWeek(st);
+  check(Desk.titleScreen({ level: 1, unlocked: 1 }, { v: 1, state: st }, 'Click'), 'title continue');
+  check(Desk.setupScreen(1, ['wheat']), 'setup');
+  check(Desk.setupScreen(3, []), 'setup 3');
+});

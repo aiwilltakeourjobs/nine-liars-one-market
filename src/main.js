@@ -1,260 +1,603 @@
-// main.js: boot, screen/state machine, and every CrazyGames hook.
+// main.js: boot, screens, the week's flow, saves, ads and every CrazyGames hook.
 //
-// This is the file to copy patterns from. The rule of thumb:
-//   setState('playing')  -> cg.gameplayStart()
-//   any other state      -> cg.gameplayStop()
-//   ads only at breaks (level end, game over), never mid-action.
+// The rules live in core/engine.js; this file only decides what to show and
+// when. Rule of thumb for the SDK: a week on screen (dawn, day, night) is
+// gameplay; the title, setup, result and any prompt are not.
 
 import cg from '@cg';
-import { GAME_ID, LEVELS_FOR_100 } from './config.js';
+import { GAME_ID } from './config.js';
+import * as E from './core/engine.js';
+import { levelRules, BEATS, calendar } from './core/data.js';
+import { createScene } from './ui/scene.js';
+import * as Desk from './ui/desk.js';
+import { ledgerLines, dateLine, headline } from './ui/text.js';
 import { createAudio } from './audio.js';
-import { createInput } from './input.js';
-import { createGame, W, H } from './game.js';
+import { SPEAKER_ON, SPEAKER_OFF } from './ui/icons.js';
 
 const $ = (id) => document.getElementById(id);
-const stage = $('stage');
-const canvas = $('game');
-const ctx = canvas.getContext('2d');
+const HINTS = ['dawn', 'offer', 'fee', 'night', 'market'];
+const SEASON_ADS = [13, 26, 39]; // midgame ad before the dawn after these weeks
 
-// ---- 16:9 letterboxed, DPR-sharp canvas -----------------------------------
-let scale = 1;
-let dpr = 1;
-function fit() {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  scale = Math.min(vw / W, vh / H);
-  dpr = Math.min(window.devicePixelRatio || 1, 2); // cap for low-end Chromebooks
-  const cw = Math.floor(W * scale);
-  const ch = Math.floor(H * scale);
-  Object.assign(stage.style, {
-    width: cw + 'px',
-    height: ch + 'px',
-    left: Math.floor((vw - cw) / 2) + 'px',
-    top: Math.floor((vh - ch) / 2) + 'px',
-    fontSize: 20 * scale + 'px', // UI sizes are in em, so they scale with the game
-  });
-  canvas.width = Math.round(cw * dpr);
-  canvas.height = Math.round(ch * dpr);
-}
-window.addEventListener('resize', fit);
-window.visualViewport?.addEventListener('resize', fit);
-fit();
+let st = null; // the live game (engine state)
+let demo = null; // a pretend market behind the title screen
+let prog = { v: 1, level: 1, unlocked: 1, wins: {}, best: {}, hints: {}, sound: true };
+let siteMuted = false;
+const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false };
 
-function toWorld(clientX, clientY) {
-  const r = canvas.getBoundingClientRect();
-  return { x: ((clientX - r.left) / r.width) * W, y: ((clientY - r.top) / r.height) * H };
-}
-
-// ---- systems ---------------------------------------------------------------
 const audio = createAudio();
-const input = createInput(canvas, toWorld);
+let scene = null;
 
-let progress = { level: 1, bank: 0, best: 1 };
-let prefs = { muted: false };
-let state = 'loading';
-let lastEarned = 0;
-let adPlaying = false;
-let busy = false;
+// ---------------------------------------------------------------------------
+// Boot
 
-const game = createGame({
-  onCoin: () => audio.sfx.coin(),
-  onHit: () => audio.sfx.hit(),
-  onLevelComplete: levelComplete,
-  onDeath: () => {
-    audio.sfx.lose();
-    setState('over');
-  },
-});
-
-// ---- state machine ---------------------------------------------------------
-const SCREENS = { loading: 'scr-loading', title: 'scr-title', paused: 'scr-pause', level: 'scr-level', over: 'scr-over' };
-
-function setState(next) {
-  state = next;
-  for (const [name, id] of Object.entries(SCREENS)) $(id).classList.toggle('hidden', name !== next);
-  $('btn-pause').classList.toggle('hidden', next !== 'playing');
-  if (next === 'playing') {
-    input.reset();
-    cg.gameplayStart(); // start, resume, retry, next level: every entry into play
-  } else {
-    cg.gameplayStop(); // menus, pause, level end, game over
-  }
-}
-
-function startPlaying(level) {
-  game.startLevel(level);
-  cg.setContext({ level }); // shows up in player feedback reports
-  setState('playing');
-}
-
-function completionPercent() {
-  return ((progress.best - 1) / LEVELS_FOR_100) * 100;
-}
-
-function levelComplete({ level, coins, flawless }) {
-  audio.sfx.level();
-  lastEarned = coins;
-  const newRecord = level + 1 > progress.best;
-  progress.bank += coins;
-  progress.level = level + 1;
-  progress.best = Math.max(progress.best, level + 1);
-  cg.save('progress', progress);
-  cg.reportProgress(completionPercent());
-  // happytime is for special moments only: here, a new record on every 5th level.
-  if (newRecord && level % 5 === 0) cg.happytime();
-
-  $('level-title').textContent = `Level ${level} cleared!`;
-  $('level-earned').textContent = `+${coins} coins${flawless ? ' (flawless!)' : ''}. Bank: ${progress.bank}`;
-  $('double-msg').textContent = '';
-  const dbl = $('btn-double');
-  dbl.disabled = false;
-  // Only offer a rewarded ad when ads can exist at all. It's offered on level
-  // clear, not on death, so it is never pushed after every failure.
-  dbl.classList.toggle('hidden', !cg.adsAvailable);
-  setState('level');
-}
-
-// Ad hooks: the wrapper calls onPause only if an ad really starts (audio is
-// already muted by then) and always calls onResume afterwards.
-const adHooks = {
-  onPause: () => {
-    adPlaying = true;
-    $('ui').classList.add('ad-hidden');
-  },
-  onResume: () => {
-    adPlaying = false;
-    $('ui').classList.remove('ad-hidden');
-  },
-};
-
-function setBusy(v) {
-  busy = v;
-  for (const b of document.querySelectorAll('.screen button')) b.disabled = v;
-}
-
-/** Natural break -> maybe a midgame ad -> continue. Works on any ad outcome. */
-async function breakThenPlay(level) {
-  if (busy) return;
-  setBusy(true);
-  await cg.midgameAd(adHooks); // 'finished' | 'error' | 'cooldown' | 'unavailable' | 'busy': all mean "go on"
-  setBusy(false);
-  startPlaying(level);
-}
-
-async function doubleCoins() {
-  if (busy) return;
-  setBusy(true);
-  const earned = lastEarned;
-  // An ad that starts after cg.js's timeout and is watched to the end still pays out.
-  const rewarded = await cg.rewardedAd({ ...adHooks, onLateReward: () => grantDouble(earned) });
-  setBusy(false);
-  $('btn-double').classList.add('hidden');
-  if (rewarded) grantDouble(earned);
-  else $('double-msg').textContent = 'No ad available right now, so no bonus this time.';
-}
-
-function grantDouble(earned) {
-  progress.bank += earned;
-  cg.save('progress', progress);
-  audio.sfx.reward();
-  $('level-earned').textContent = `+${earned * 2} coins (doubled!). Bank: ${progress.bank}`;
-  $('double-msg').textContent = 'Thanks for watching!';
-}
-
-function pause() {
-  if (state === 'playing') setState('paused');
-}
-function resume() {
-  if (state === 'paused') setState('playing');
-}
-
-// ---- audio mute: SDK setting (and ads) always win over the in-game toggle --
-function applyMute() {
-  const sdkMuted = cg.isMuted();
-  audio.setMuted(sdkMuted || prefs.muted);
-  const btn = $('btn-sound');
-  btn.classList.toggle('off', sdkMuted || prefs.muted);
-  btn.title = cg.settings.muteAudio ? 'Muted by site settings' : prefs.muted ? 'Sound off' : 'Sound on';
-}
-
-// ---- wiring ----------------------------------------------------------------
-const click = (id, fn) =>
-  $(id).addEventListener('click', (e) => {
-    e.stopPropagation();
-    audio.sfx.click();
-    fn();
-  });
-click('btn-play', () => startPlaying(progress.level));
-click('btn-pause', pause);
-click('btn-resume', resume);
-click('btn-next', () => breakThenPlay(progress.level));
-click('btn-retry', () => breakThenPlay(progress.level));
-click('btn-double', doubleCoins);
-click('btn-sound', () => {
-  prefs.muted = !prefs.muted;
-  cg.save('prefs', prefs);
-  applyMute();
-});
-
-// ---- main loop -------------------------------------------------------------
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min((now - last) / 1000, 0.25); // seconds; clamp after tab switches
-  last = now;
-
-  if (state === 'playing' && !adPlaying) {
-    if (input.wasPressed('Escape', 'KeyP')) pause();
-    else game.update(dt, input);
-  } else if (state === 'paused' && input.wasPressed('Escape', 'KeyP', 'Space', 'Enter')) {
-    resume();
-  } else if (state === 'title' && input.wasPressed('Space', 'Enter')) {
-    startPlaying(progress.level);
-  }
-  input.endFrame();
-
-  ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
-  game.render(ctx, { bank: progress.bank });
-  requestAnimationFrame(frame);
-}
-
-// ---- boot ------------------------------------------------------------------
 async function boot() {
-  setState('loading');
-  await cg.init({ gameId: GAME_ID }); // never throws; falls back when the SDK is unavailable
   cg.loadingStart();
+  const fontsReady = document.fonts
+    ? Promise.race([
+        Promise.all([document.fonts.load('20px "Patrick Hand"'), document.fonts.load('20px "Gochi Hand"')]),
+        new Promise((r) => setTimeout(r, 4000)),
+      ]).catch(() => {})
+    : Promise.resolve();
+  await Promise.all([cg.init({ gameId: GAME_ID }), fontsReady]);
 
-  progress = { ...progress, ...cg.load('progress', {}) };
-  prefs = { ...prefs, ...cg.load('prefs', {}) };
-  cg.onMuteChange(applyMute);
-  cg.suspendAudioWhenHidden(() => audio.context); // no sound from a background tab
-  cg.reportProgress(completionPercent());
-  game.startLevel(progress.level); // draws the level behind the title screen
-
-  // ...load images/sounds here...
-
-  const mobile = cg.isMobile;
-  document.body.classList.toggle('mobile', mobile);
-  $('controls-hint').textContent = mobile
-    ? 'Touch and hold to steer. Grab the coins, dodge everything else.'
-    : 'WASD / arrow keys, or hold the mouse to steer. Esc pauses.';
-  $('title-progress').textContent =
-    progress.bank > 0 ? `Level ${progress.level}, bank ${progress.bank} coins` : '';
-  $('btn-play').textContent = progress.level > 1 ? `Continue (level ${progress.level})` : 'Play';
-
-  cg.loadingStop();
-  setState('title'); // one click on Play -> gameplay
-
-  if (cg.env !== 'crazygames') {
-    $('env-badge').textContent = `SDK: ${cg.env}, device: ${cg.deviceType()}, save: ${cg.dataSource}`;
-    // Handy in the console during development; never exposed on CrazyGames.
-    window.cgDebug = { cg, game, progress: () => progress, winLevel: () => game.debugWin() };
-  }
-  cg.hasAdblock().then((blocked) => blocked && console.info('Adblock detected; the game keeps working without ads.'));
-
-  requestAnimationFrame((t) => {
-    last = t;
-    frame(t);
+  const loaded = cg.load('progress', null);
+  if (loaded && loaded.v === 1) prog = { ...prog, ...loaded };
+  cg.onMuteChange((m) => {
+    siteMuted = m;
+    applyMute();
   });
+  cg.suspendAudioWhenHidden(() => audio.context);
+
+  scene = createScene($('scene'));
+  const wrap = $('scene-wrap');
+  const relayout = () => {
+    const r = wrap.getBoundingClientRect();
+    scene.layout(r.width, r.height);
+  };
+  new ResizeObserver(relayout).observe(wrap);
+  relayout();
+
+  document.addEventListener('click', onClick);
+  document.addEventListener('keydown', onKey);
+
+  $('app').classList.remove('booting');
+  $('app').classList.add('menu');
+  cg.loadingStop();
+  showTitle();
+  devHooks();
 }
 
+function applyMute() {
+  ui.muted = siteMuted || !prog.sound;
+  audio.setMuted(ui.muted);
+  if (ui.screen === 'game') renderHud();
+  const corner = document.querySelector('.sheet .snd');
+  if (corner) corner.innerHTML = ui.muted ? SPEAKER_OFF : SPEAKER_ON;
+}
+
+function saveProg() {
+  cg.save('progress', prog);
+}
+function saveGame() {
+  if (st && !st.result) cg.save('save', { v: 1, state: st });
+}
+function loadGame() {
+  const s = cg.load('save', null);
+  if (!s || s.v !== 1 || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
+  if (s.state.result || s.state.phase === 'setup') return null;
+  return s;
+}
+
+const tapWord = () => (cg.isMobile ? 'Tap' : 'Click');
+
+// ---------------------------------------------------------------------------
+// Screens
+
+function overlay(html) {
+  const o = $('overlay');
+  o.innerHTML = html;
+  o.classList.remove('hidden');
+  const corner = document.createElement('button');
+  corner.className = 'icon snd corner';
+  corner.dataset.act = 'sound';
+  corner.setAttribute('aria-label', 'Sound on or off');
+  corner.innerHTML = ui.muted ? SPEAKER_OFF : SPEAKER_ON;
+  corner.style.cssText = 'position:absolute;top:8px;right:8px;';
+  o.querySelector('.sheet')?.appendChild(corner);
+  const first = o.querySelector('.big:not([disabled])');
+  if (first && !cg.isMobile) first.focus({ preventScroll: true });
+}
+function closeOverlay() {
+  $('overlay').classList.add('hidden');
+  $('overlay').innerHTML = '';
+}
+
+function showDemoMarket() {
+  if (!demo) {
+    demo = E.newGame({ level: Math.max(1, prog.level), seed: 2024 });
+    E.startWeek(demo);
+  }
+  scene.setTraders(demo.traders);
+  scene.setTime('dawn', 'clear', 'good');
+  audio.setBed('pleasant');
+}
+
+function showTitle() {
+  ui.screen = 'title';
+  cg.gameplayStop();
+  st = null;
+  showDemoMarket();
+  $('app').classList.add('menu');
+  overlay(Desk.titleScreen(prog, loadGame(), tapWord()));
+}
+
+function showSetup(level) {
+  ui.screen = 'setup';
+  cg.gameplayStop();
+  prog.level = level;
+  ui.picked = [];
+  overlay(Desk.setupScreen(level, ui.picked));
+}
+
+function startGame() {
+  const level = prog.level;
+  const rules = levelRules(level);
+  if (ui.picked.length !== rules.pick) return;
+  st = E.newGame({ level, picks: ui.picked.slice(), seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0 });
+  enterGame();
+  toDawn();
+}
+
+function enterGame() {
+  ui.screen = 'game';
+  ui.tab = 'today';
+  ui.qty = {};
+  ui.calling = null;
+  ui.hints = Object.fromEntries(HINTS.map((h) => [h, prog.hints[h] ? 'seen' : 'show']));
+  closeOverlay();
+  $('app').classList.remove('booting', 'menu');
+  scene.setTraders(st.traders);
+  cg.gameplayStart();
+  cg.setContext({ level: st.level, week: st.week });
+}
+
+function resumeGame(save) {
+  st = save.state;
+  enterGame();
+  syncScene();
+  renderAll();
+  if (st.phase === 'day') scene.visit([...new Set(st.offers.map((o) => o.rival))]);
+  if (st.pendingBust) showBustPrompt();
+}
+
+function showResult() {
+  ui.screen = 'result';
+  cg.gameplayStop();
+  const r = st.result;
+  const lvl = st.level;
+  if (r.win) {
+    prog.unlocked = Math.max(prog.unlocked, lvl + 1);
+    prog.wins[lvl] = (prog.wins[lvl] || 0) + 1;
+    prog.level = lvl + 1;
+    cg.happytime();
+    audio.sfx('fanfare');
+    scene.cheer(true);
+  } else {
+    audio.sfx('lose');
+  }
+  prog.best[lvl] = Math.min(prog.best[lvl] || 99, r.place);
+  const won = Object.keys(prog.wins).filter((k) => Number(k) <= 10).length;
+  cg.reportProgress((won / 10) * 100);
+  cg.remove('save');
+  saveProg();
+  overlay(Desk.resultScreen(st, prog));
+}
+
+function showBustPrompt() {
+  cg.gameplayStop();
+  overlay(Desk.bustPrompt(st, cg.adsAvailable));
+}
+
+// ---------------------------------------------------------------------------
+// The week
+
+function syncScene() {
+  scene.setTraders(st.traders);
+  scene.setTime(st.phase === 'day' ? 'day' : st.phase === 'night' ? 'night' : 'dawn', E.skyOf(st), E.moodOf(st));
+  audio.setBed(st.phase === 'night' ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
+}
+
+function banner(text, ms = 1800) {
+  const b = $('banner');
+  b.textContent = text;
+  b.classList.add('on');
+  clearTimeout(banner.t);
+  banner.t = setTimeout(() => b.classList.remove('on'), ms);
+}
+
+function toast(text, ms = 2400) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+function toDawn() {
+  E.startWeek(st);
+  saveGame();
+  ui.tab = 'today';
+  ui.calling = null;
+  syncScene();
+  scene.goHome();
+  scene.cheer(false);
+  const c = calendar(st.week);
+  banner(`${c.month.name} · week ${c.weekOfMonth}`);
+  audio.sfx('birds');
+  cg.setContext({ level: st.level, week: st.week });
+  renderAll();
+}
+
+async function toDay() {
+  E.openDay(st);
+  saveGame();
+  ui.tab = 'today';
+  syncScene();
+  renderAll();
+  await scene.visit(st.offers.map((o) => o.rival));
+}
+
+function toNight() {
+  scene.goHome();
+  E.endDay(st);
+  if (st.pendingBust) {
+    saveGame();
+    renderAll();
+    showBustPrompt();
+    return;
+  }
+  finishNight();
+}
+
+function finishNight() {
+  closeOverlay();
+  if (ui.screen === 'game') cg.gameplayStart();
+  saveGame();
+  ui.tab = 'today';
+  syncScene();
+  renderAll();
+  // One sound for the night: the most important thing that happened.
+  const lines = ledgerLines(st);
+  const order = ['sad', 'caught', 'shorted', 'thump'];
+  const best = order.find((s) => lines.some((l) => l.sfx === s));
+  if (best) audio.sfx(best);
+  const busts = st.ledger.filter((e) => e.kind === 'bust');
+  if (busts.length) {
+    banner(busts.length === 1 ? `${st.traders[busts[0].rival].name} packed up!` : `${busts.length} stalls packed up!`, 2400);
+    busts.forEach((b, i) => setTimeout(() => scene.packUp(b.rival), 600 + i * 400));
+  } else if (E.player(st).bankrupt) {
+    banner('Your stall is closed', 2400);
+  } else {
+    banner('Night falls');
+  }
+  if (E.player(st).bankrupt) scene.youPose('slump');
+}
+
+async function nextWeek() {
+  if (st.result) {
+    showResult();
+    return;
+  }
+  const rules = E.rulesOf(st);
+  const quietNight = !st.ledger.some((e) => e.kind === 'bust' || e.kind === 'youBust' || e.kind === 'firesale');
+  if (SEASON_ADS.includes(st.week) && st.week < rules.weeks && quietNight && cg.adsAvailable) {
+    ui.busy = true;
+    renderFoot();
+    await cg.midgameAd({ onPause: () => cg.gameplayStop(), onResume: () => {} });
+    ui.busy = false;
+    if (ui.screen === 'game') cg.gameplayStart();
+  }
+  toDawn();
+  const c = calendar(st.week);
+  if (c.weekOfMonth === 1 && ['Summer', 'Autumn', 'Winter'].includes(c.season) && ['July', 'October', 'January'].includes(c.month.name)) {
+    banner(`${c.season} begins`, 2200);
+  }
+}
+
+async function next() {
+  if (ui.busy || ui.screen !== 'game' || !st || st.pendingBust) return;
+  ui.busy = true;
+  try {
+    if (st.phase === 'dawn') await toDay();
+    else if (st.phase === 'day') toNight();
+    else if (st.phase === 'night' || st.phase === 'over') await nextWeek();
+  } finally {
+    ui.busy = false;
+    if (ui.screen === 'game') renderFoot();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+
+function renderHud() {
+  if (!st) return;
+  $('hud').innerHTML = Desk.hud(st, ui);
+}
+
+function renderFoot() {
+  const btn = $('next');
+  const note = $('foot-note');
+  if (!st) return;
+  const open = st.phase === 'day' ? st.offers.filter((o) => !o.answer).length : 0;
+  let label = 'Next';
+  let text = '';
+  if (st.phase === 'dawn') {
+    label = 'Open the stall';
+    text = 'Rivals come by once you open.';
+  } else if (st.phase === 'day') {
+    label = 'Close for the night';
+    const fee = E.feeThisWeek(st);
+    const p = E.player(st);
+    text = open ? `${open} offer${open > 1 ? 's' : ''} still open: they'll walk away.` : p.cash < fee ? `Cash ${p.cash}, fee ${fee}: a fire sale will cover the rest.` : `Tonight's fee: ${fee}.`;
+  } else {
+    label = st.result ? 'See how it ended' : 'Next week';
+    text = st.result ? '' : `${E.aliveRivals(st).length} rivals still trading.`;
+  }
+  btn.textContent = label;
+  btn.disabled = ui.busy || !!st.pendingBust;
+  note.textContent = text;
+}
+
+function renderPage() {
+  const page = $('page');
+  const key = `${ui.tab}:${st.phase}:${st.week}`;
+  const keep = page.dataset.key === key ? page.scrollTop : 0;
+  page.innerHTML = ui.tab === 'today' ? Desk.today(st, ui) : ui.tab === 'market' ? Desk.market(st, ui) : Desk.rivalsPage(st, ui);
+  page.dataset.key = key;
+  page.scrollTop = keep;
+}
+
+function renderAll() {
+  if (!st) return;
+  renderHud();
+  $('tabs').innerHTML = Desk.tabs(st, ui);
+  renderPage();
+  renderFoot();
+}
+
+// ---------------------------------------------------------------------------
+// Input
+
+function onClick(e) {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const act = el.dataset.act;
+  const id = Number(el.dataset.id);
+  switch (act) {
+    case 'next':
+      next();
+      break;
+    case 'sound':
+      if (siteMuted && prog.sound) {
+        toast('Sound is muted by the site settings.');
+        break;
+      }
+      prog.sound = !prog.sound;
+      saveProg();
+      applyMute();
+      break;
+    case 'tab':
+      ui.tab = el.dataset.tab;
+      ui.calling = null;
+      renderAll();
+      $('page').focus({ preventScroll: true });
+      break;
+    case 'hint-ok':
+      prog.hints[el.dataset.hint] = 1;
+      ui.hints[el.dataset.hint] = 'seen';
+      saveProg();
+      renderPage();
+      break;
+    case 'answer': {
+      const o = st.offers.find((x) => x.id === id);
+      const how = el.dataset.how;
+      if (o && E.answer(st, id, how)) {
+        scene.react(o.rival, how);
+        audio.sfx(how === 'no' ? 'tap' : 'thump');
+        if (how !== 'no') ui.hints.offer = ui.hints.offer === 'show' ? 'seen' : ui.hints.offer;
+        if (how !== 'no' && !prog.hints.offer) {
+          prog.hints.offer = 1;
+          saveProg();
+        }
+        saveGame();
+        scene.setTraders(st.traders);
+        renderAll();
+      }
+      break;
+    }
+    case 'qty': {
+      const g = el.dataset.g;
+      ui.qty[g] = Math.max(1, Math.min(99, (ui.qty[g] || 1) + Number(el.dataset.d)));
+      renderPage();
+      break;
+    }
+    case 'buy':
+    case 'sell': {
+      const g = el.dataset.g;
+      const q = ui.qty[g] || 1;
+      const ok = act === 'buy' ? E.buy(st, g, q) : E.sell(st, g, q);
+      if (ok) {
+        audio.sfx(act === 'sell' ? 'register' : 'coin');
+        ui.qty[g] = 1;
+        saveGame();
+        scene.setTraders(st.traders);
+        renderAll();
+      }
+      break;
+    }
+    case 'call-open':
+      ui.calling = id;
+      renderPage();
+      break;
+    case 'call': {
+      const r = E.callRival(st, id, el.dataset.g);
+      const t = st.traders[id];
+      if (typeof r === 'object') {
+        ui.tab = 'today';
+        ui.calling = null;
+        saveGame();
+        renderAll();
+        scene.visit([...new Set(st.offers.map((o) => o.rival))]);
+        toast(`${t.name} is coming over.`);
+      } else {
+        const why = { refuses: `${t.name} won't come.`, used: "You've used this week's call.", none: `${t.name} has none left.`, nodeal: `${t.name} came over but couldn't make you a deal.`, gone: `${t.name} is gone.` }[r] || 'No answer.';
+        toast(why);
+        saveGame();
+        renderAll();
+      }
+      break;
+    }
+    case 'trust-forecast':
+      rewarded(() => {
+        E.trustForecast(st);
+        ui.trustedNow = true;
+        saveGame();
+        renderAll();
+        toast('The forecast is now certain.');
+      });
+      break;
+    case 'loan':
+      rewarded(
+        () => {
+          E.takeLoan(st);
+          finishNight();
+        },
+        () => showBustPrompt(),
+      );
+      break;
+    case 'give-up':
+      E.playerBust(st);
+      finishNight();
+      break;
+    // ---- overlays
+    case 'continue': {
+      const s = loadGame();
+      if (s) resumeGame(s);
+      break;
+    }
+    case 'play':
+      if (loadGame()) cg.remove('save');
+      showSetup(prog.level);
+      break;
+    case 'pick-level':
+      prog.level = Number(el.dataset.level);
+      demo = null;
+      showTitle();
+      break;
+    case 'pick': {
+      const g = el.dataset.g;
+      const rules = levelRules(prog.level);
+      if (ui.picked.includes(g)) ui.picked = ui.picked.filter((x) => x !== g);
+      else if (ui.picked.length < rules.pick) ui.picked.push(g);
+      else {
+        ui.picked.shift();
+        ui.picked.push(g);
+      }
+      overlay(Desk.setupScreen(prog.level, ui.picked));
+      break;
+    }
+    case 'start':
+      startGame();
+      break;
+    case 'next-level':
+      showSetup(Math.min(prog.unlocked, (st?.level || 1) + 1));
+      break;
+    case 'retry':
+      showSetup(st?.level || prog.level);
+      break;
+    case 'menu':
+      showTitle();
+      break;
+  }
+}
+
+async function rewarded(grant, onFail) {
+  if (ui.adBusy) return;
+  if (!cg.adsAvailable) {
+    toast('Ads are not available right now.');
+    onFail && onFail();
+    return;
+  }
+  ui.adBusy = true;
+  const ok = await cg.rewardedAd({ onPause: () => {}, onResume: () => {}, onLateReward: () => {} });
+  ui.adBusy = false;
+  if (ok) grant();
+  else {
+    toast('The ad did not finish, so no reward this time.');
+    onFail && onFail();
+  }
+}
+
+function onKey(e) {
+  if (e.repeat) return;
+  const tag = e.target.tagName;
+  if (ui.screen !== 'game' || !st) return;
+  if ((e.key === ' ' || e.key === 'Enter') && tag !== 'BUTTON' && tag !== 'SUMMARY' && tag !== 'INPUT') {
+    e.preventDefault();
+    next();
+    return;
+  }
+  if (st.phase === 'day') {
+    const o = st.offers.find((x) => !x.answer);
+    const map = { 1: 'fair', 2: 'cheat', 3: 'no', f: 'fair', c: 'cheat', n: 'no' };
+    const how = map[e.key.toLowerCase()];
+    if (o && how) {
+      const btn = document.querySelector(`[data-act="answer"][data-id="${o.id}"][data-how="${how}"]`);
+      if (btn && !btn.disabled) btn.click();
+      return;
+    }
+  }
+  const tabKey = { t: 'today', m: 'market', r: 'rivals' }[e.key.toLowerCase()];
+  if (tabKey) {
+    ui.tab = tabKey;
+    renderAll();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// QA helpers (localhost only, never on CrazyGames)
+
+function devHooks() {
+  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  if (!local || cg.env === 'crazygames') return;
+  window.nlom = {
+    get st() {
+      return st;
+    },
+    get ui() {
+      return ui;
+    },
+    get prog() {
+      return prog;
+    },
+    E,
+    cg,
+    next,
+    /** Play n weeks with every offer answered `how` (default fair). */
+    async skip(n = 1, how = 'fair') {
+      for (let i = 0; i < n && st && !st.result && !st.pendingBust; i++) {
+        if (st.phase === 'night') await nextWeek();
+        if (st.phase === 'dawn') await toDay();
+        for (const o of st.offers) if (!o.answer) E.answer(st, o.id, how === 'cheat' && !E.canCheat(o) ? 'fair' : how);
+        toNight();
+      }
+      renderAll();
+    },
+  };
+}
+
+void BEATS;
+void headline;
+void dateLine;
 boot();
