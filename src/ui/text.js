@@ -1,7 +1,12 @@
 // text.js: every sentence the game shows, built from the engine state.
 
-import { GOODS, EVENTS, TYPES, calendar, beatAt } from '../core/data.js';
-import { eventsAt, rulesOf, forecastMult, priceOf, COINS } from '../core/engine.js';
+import { GOODS, EVENTS, TYPES, METHODS, calendar, beatAt } from '../core/data.js';
+import { eventsAt, rulesOf, forecastMult, priceOf, COINS, repBand } from '../core/engine.js';
+
+/** Your reputation in a word, and what it does. */
+export const REP_WORDS = ['Spotless', 'Clean', 'Talked about', 'Shady', 'Notorious'];
+export const repWord = (heat) => REP_WORDS[repBand(heat)];
+export const methodName = (m) => METHODS[m]?.name || 'Light sack';
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
@@ -132,6 +137,15 @@ export function tipText(st) {
     straight: `${t.name} has never shorted anyone.`,
     crooked: `${t.name} was seen shorting a farmer.`,
     mirror: `${t.name} treats people the way they're treated.`,
+    'fav:water': `${t.name} has been passing off duds in full crates.`,
+    'fav:swap': `${t.name} likes to swap in something cheaper when nobody's looking.`,
+    'fav:iou': `${t.name} owes half the lane money.`,
+    'sharp:water': `${t.name} can spot a dud from across the square.`,
+    'sharp:swap': `${t.name} checks every crate is what was promised.`,
+    'sharp:iou': `${t.name} always collects a debt. Always.`,
+    'blind:water': `${t.name} never looks inside a crate.`,
+    'blind:swap': `${t.name} can't tell one sack from another.`,
+    'blind:iou': `${t.name} forgets who owes what.`,
   }[st.tip.trait];
 }
 
@@ -175,22 +189,67 @@ export function ledgerLines(st) {
     switch (e.kind) {
       case 'deal': {
         const name = t.name;
+        const sentName = (q) => goodName(e.sentGood || e.want.good, q);
         if (e.caught) {
-          const what = GOODS[e.want.good]?.name || 'coins';
-          out.push({ tone: 'bad', rival: t.id, sfx: 'caught', text: `Caught! ${name} counted your ${what}: ${e.want.qty - e.sent} missing. ${name} paid only for what arrived, at half: ${goodName(e.give.good, e.got)} of ${e.give.qty}.${e.gossip ? ` ${name} is telling everyone.` : ''}` });
+          const how = e.method === 'swap' ? `spotted the switch (${sentName(e.sent)} instead of ${goodName(e.want.good, e.want.qty)})` : `counted your ${GOODS[e.want.good]?.name || 'coins'}: ${e.want.qty - e.sent} missing`;
+          out.push({ tone: 'bad', rival: t.id, sfx: 'caught', big: true, text: `CAUGHT! ${name} ${how}. ${name} paid only for what arrived, at half: ${goodName(e.give.good, e.got)} of ${e.give.qty}.${e.gossip ? ` ${name} is telling everyone.` : ''}` });
           if (e.yourSpoil) out.push({ tone: 'info', text: `(One of yours spoiled on the road. ${name} didn't believe it.)` });
-        } else if (e.plan === 'cheat' && e.short > 0) {
-          out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', text: `${name} shorted you ${goodName(e.give.good, e.short)}! You got ${goodName(e.give.good, e.got)} of ${e.give.qty}.` });
+        } else if (e.theirMethod === 'light' && e.short > 0) {
+          out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', big: true, text: `${name} shorted you! A light sack: ${goodName(e.give.good, e.got)} of ${e.give.qty}.` });
+        } else if (e.theirMethod === 'swap' && e.short > 0) {
+          out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', big: true, text: `${name} pulled a switcheroo! You got ${goodName(e.gotGood, e.got)} instead of ${goodName(e.give.good, e.give.qty)}.` });
         } else if (e.spoiled) {
           out.push({ tone: 'warn', rival: t.id, text: `1 ${GOODS[e.give.good].name} short from ${name}. Spoiled on the road, or shorted?` });
         } else if (e.exposed) {
-          out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${name} handed over all ${goodName(e.give.good, e.got)} after you caught the bluff.` });
+          out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${name} handed over all ${goodName(e.give.good, e.give.qty)} after you caught the bluff.` });
+        } else if (e.later) {
+          out.push({ tone: 'info', rival: t.id, text: `${name} owes you ${e.give.qty} coins, due next week.` });
         } else {
           out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${name} delivered ${goodName(e.give.good, e.got)}.` });
         }
         if (e.answer === 'cheat' && !e.caught) {
-          out.push({ tone: 'good', rival: t.id, text: `You kept back ${goodName(e.want.good, e.want.qty - e.sent)}. ${name} didn't notice.` });
+          const kept = {
+            light: `You kept back ${goodName(e.want.good, e.want.qty - e.sent)}. ${name} didn't notice.`,
+            swap: `${name} took ${sentName(e.sent)} for ${GOODS[e.want.good]?.name} without a second look.`,
+            water: `${name} took your full count, duds and all. You'll know next week if they noticed.`,
+            iou: `${name} believes you'll pay next week.`,
+          }[e.method || 'light'];
+          out.push({ tone: 'good', rival: t.id, text: kept });
         }
+        break;
+      }
+      case 'waterCaught':
+        out.push({ tone: 'bad', rival: t.id, sfx: 'caught', big: true, text: `CAUGHT! ${t.name} found the duds in your ${GOODS[e.good].name} and came for ${e.fine} coins.` });
+        break;
+      case 'waterSafe':
+        out.push({ tone: 'good', rival: t.id, text: `${t.name} never noticed the duds in last week's ${GOODS[e.good].name}.` });
+        break;
+      case 'iou':
+        out.push(
+          e.collected
+            ? { tone: 'bad', rival: t.id, sfx: 'caught', big: true, text: `${t.name} came to collect what you owe, and then some: ${e.collected} coins.` }
+            : { tone: 'warn', rival: t.id, text: `You never paid ${t.name} (${e.value} coins' worth). ${t.name} is furious, but didn't come after you.` },
+        );
+        break;
+      case 'iouGone':
+        out.push({ tone: 'info', rival: t.id, text: `${t.name} is gone. So is your debt.` });
+        break;
+      case 'theyWatered':
+        out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', big: true, text: `${t.name} watered you down! ${goodName(e.good, e.duds)} from last week's deal ${e.duds === 1 ? 'was a dud' : 'were duds'} (${e.value} coins' worth).` });
+        break;
+      case 'creditPaid':
+        out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${t.name} paid what they owed: ${e.value} coins.` });
+        break;
+      case 'creditDefault':
+        out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', big: true, text: `${t.name} never paid! ${e.value} coins you were owed are gone.` });
+        break;
+      case 'creditGone':
+        out.push({ tone: 'warn', rival: t.id, text: `${t.name} packed up owing you ${e.value} coins.` });
+        break;
+      case 'witness': {
+        const v = st.traders[e.victim];
+        const [ing, base] = { light: ['short-changing', 'short-change'], water: ['passing duds to', 'pass duds to'], swap: ['swapping cheap goods on', 'swap cheap goods on'] }[e.method] || ['short-changing', 'short-change'];
+        out.push({ tone: e.caught ? 'warn' : 'info', rival: t.id, witness: true, text: e.caught ? `You saw ${t.name} get caught ${ing} ${v.name}.` : `You saw ${t.name} ${base} ${v.name}. ${v.name} didn't notice.` });
         break;
       }
       case 'fee':
@@ -215,7 +274,7 @@ export function ledgerLines(st) {
         out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${t.name} really is ${TYPES[e.type].name}! Your guess was right: +${e.reward} coins.` });
         break;
       case 'tagWrong':
-        out.push({ tone: 'warn', rival: t.id, text: `${t.name} doesn't act like ${TYPES[e.type].name}. Guess again in a few weeks.` });
+        out.push({ tone: 'warn', rival: t.id, text: `${t.name} doesn't act like ${TYPES[e.type].name}. A wrong guess costs ${e.cost || 0} coins; guess again in a few weeks.` });
         break;
       case 'youBust':
         out.push({ tone: 'bad', text: 'You couldn\'t pay the stall fee. Your stall is closed.' });

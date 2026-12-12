@@ -1858,3 +1858,171 @@ small,
     margin: 0;
   }
 }
+
+/* ---- round 3: cheating at the heart ---------------------------------------- */
+
+.act.methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr));
+  gap: 0.35em;
+  align-items: stretch;
+}
+.mth {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 0.05em;
+  min-height: var(--tap);
+  padding: 0.3em 0.5em;
+  border: 2px solid var(--red);
+  border-radius: var(--sketch2);
+  background: var(--paper-hi);
+  line-height: 1.15;
+}
+.mth > b {
+  font-family: var(--head);
+  font-weight: normal;
+  font-size: 1.15em;
+  color: var(--red);
+}
+.mth small {
+  font-size: max(13px, 0.8em);
+}
+.act.methods .back {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 36px;
+}
+.st.cheat.on {
+  background: #fde7e3;
+}
+.risk.low {
+  color: var(--green);
+}
+.risk.medium {
+  color: #b7671e;
+}
+.risk.high {
+  color: var(--red);
+}
+.sus {
+  margin: 0 0 0.2em;
+}
+.tellchip {
+  white-space: nowrap;
+  font-weight: bold;
+  color: #8a4b00;
+}
+.intro {
+  margin: 0.1em 0 0;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.card.confront {
+  border-color: var(--red);
+  border-width: 3px;
+}
+.card.confront h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 1.1em;
+}
+.card.confront .face {
+  width: 1.6em;
+  height: 2em;
+  flex: 0 0 auto;
+}
+.card.confront.done {
+  border-width: 2px;
+  border-color: var(--ink-soft);
+}
+.card.confront.done p {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0;
+}
+.cbtns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr));
+  gap: 0.35em;
+}
+.cb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0.25em 0.4em;
+  border: 2px solid var(--ink);
+  border-radius: var(--sketch2);
+  background: var(--paper-hi);
+  line-height: 1.15;
+}
+.cb b {
+  font-family: var(--head);
+  font-weight: normal;
+  font-size: 1.05em;
+}
+.cb small {
+  color: var(--ink-soft);
+  font-size: max(12px, 0.78em);
+}
+.ledger li.big {
+  font-size: 1.12em;
+  font-weight: bold;
+}
+.ledger li.big.bad {
+  background: rgba(192, 57, 43, 0.08);
+  border-left: 4px solid var(--red);
+  padding-left: 0.4em;
+  animation: bigline 0.5s ease-out;
+}
+@keyframes bigline {
+  from {
+    transform: scale(1.06);
+    background: rgba(192, 57, 43, 0.25);
+  }
+}
+.card.lane h3 {
+  margin-bottom: 0.2em;
+}
+.card.lane ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.rep {
+  font-style: normal;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.rep.r0,
+.rep.r1 {
+  color: var(--green);
+}
+.rep.r2 {
+  color: #b7671e;
+}
+.rep.r3,
+.rep.r4 {
+  color: var(--red);
+}
+.hdraw .rep {
+  font-size: 0.6em;
+}
+.card.trick {
+  border: 3px dashed var(--red);
+}
+.trickline {
+  color: var(--red);
+}
+@media (max-height: 460px) and (min-aspect-ratio: 23/20) {
+  .mth {
+    padding: 0.15em 0.4em;
+  }
+  .mth small.muted {
+    display: none;
+  }
+}

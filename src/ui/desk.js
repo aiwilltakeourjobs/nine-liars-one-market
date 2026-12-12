@@ -1,16 +1,20 @@
 // desk.js: the notebook page beside the market. Pure HTML-string builders;
 // main.js owns the state, the clicks and when to re-render.
 
-import { GOODS, TYPES, BAL, levelRules, startUnits, BEATS, LEVELS } from '../core/data.js';
+import { GOODS, TYPES, BAL, METHODS, levelRules, startUnits, BEATS, LEVELS, methodsAt } from '../core/data.js';
 import {
-  player, priceOf, netWorth, feeThisWeek, offerValue, canCheat, cheatQty, canCall, aliveRivals, standings, rulesOf, COINS,
-  riskEstimate, riskBand, inspectCost, incomingCoins, feeSchedule, quote, maxBuy, maxSell, marketLeft, typePool, canTag, tagReward,
+  player, priceOf, netWorth, feeThisWeek, offerValue, canCall, aliveRivals, standings, rulesOf, COINS, riskBand, inspectCost, incomingCoins,
+  feeSchedule, quote, maxBuy, maxSell, marketLeft, typePool, canTag, tagReward, cheatOptions, shortOdds, refundOdds, repBand, waterKept,
+  methodsOf,
 } from '../core/engine.js';
 import { goodIcon } from './icons.js';
 import {
   esc, goodName, dateLine, weekShort, seasonLine, headline, forecast, movers, trustWord, ledgerLines, offerVerdict, typeName, resultTitle,
-  ordinal, tipText, specialText, weekStory,
+  ordinal, tipText, specialText, weekStory, repWord, methodName,
 } from './text.js';
+
+const BAND_WORD = { low: 'Low', medium: 'Medium', high: 'High' };
+const pctOf = (x) => `${Math.round(x * 100)}%`;
 
 // ---------------------------------------------------------------------------
 // Small pieces
@@ -106,7 +110,7 @@ export function hud(st, ui) {
   return `
     <div class="hud-date">
       <b>${esc(weekShort(st))}</b>
-      <small>${esc(goalLine(st))}</small>
+      <small>${esc(goalLine(st))} · <span class="rep r${repBand(st.heat)}" title="Your reputation: the worse it is, the closer everyone counts">${esc(repWord(st.heat))}</span></small>
     </div>
     <div class="hud-stats">
       <span class="stat"><i>Cash</i><b>${n(p.cash)}</b></span>
@@ -157,6 +161,26 @@ function townCard(st) {
   </article>`;
 }
 
+/** The way of cheating a level adds (levels 2-4), or null. */
+function newTrick(level) {
+  const now = methodsAt(level);
+  const before = methodsAt(level - 1);
+  return now.find((m) => !before.includes(m)) || null;
+}
+const TRICK_HELP = {
+  light: 'Hand over fewer than you promised and keep the rest. They may count tonight.',
+  water: 'Hand over the full count, but some are duds. Nobody counts duds tonight; next week a sharp nose finds them, and you pay back half again.',
+  swap: 'Hand over the same number of something cheaper. Easy money if they don\'t look; a sharp eye spots it tonight.',
+  iou: 'Take their goods and promise to pay next week. You won\'t. They always find out, and some come to collect, with interest.',
+};
+
+function newTrickCard(st) {
+  const m = newTrick(st.level);
+  if (!m || st.week > 2) return '';
+  return `<article class="card trick"><h3>New trick this level: ${esc(METHODS[m].name)}</h3><p>${esc(TRICK_HELP[m])}</p>
+    <p class="small muted">Rivals can use it on you too. Tap Cheat ▾ on an offer to see every way, with the risk of each.</p></article>`;
+}
+
 function dawnPage(st, ui) {
   const h = headline(st);
   const f = forecast(st);
@@ -197,6 +221,7 @@ function dawnPage(st, ui) {
       ${rows ? `<ul class="prices">${rows}</ul>` : '<p class="muted">Your stall is empty. Buy at the Market tab, or trade with rivals.</p>'}
     </article>
     ${marketTip}
+    ${newTrickCard(st)}
     ${townCard(st)}
     ${f ? `<article class="card forecast">
       <h3>${f.last ? 'Last week of the year' : 'Forecast for next week'}</h3>
@@ -210,15 +235,37 @@ function dawnPage(st, ui) {
     ${notes ? `<article class="card notes"><h3>Seen at dawn</h3><ul>${notes}</ul></article>` : ''}`;
 }
 
-function cheatButton(st, o, t) {
-  if (!canCheat(o)) {
-    return `<button class="st cheat" disabled title="You can't short a single ${GOODS[o.want.good]?.name || 'coin'}">Cheat<small>needs 2+</small></button>`;
+/** One way of cheating, as a button: name, coins kept if it works, the risk shown. */
+function methodButton(o, x) {
+  if (!x.ok) return '';
+  const what = {
+    light: `hand over ${x.send.qty} of ${o.want.qty}`,
+    water: `${waterKept(o.want.qty)} dud${waterKept(o.want.qty) === 1 ? '' : 's'} in a full count`,
+    swap: `${x.send.qty} ${GOODS[x.send.good]?.name} instead`,
+    iou: 'pay next week (never)',
+  }[x.method];
+  return `<button class="mth" data-act="answer" data-how="cheat" data-method="${x.method}" data-id="${o.id}">
+    <b>${esc(METHODS[x.method].name)}</b><small>${esc(what)}</small>
+    <small>keep <b>+${x.keep}</b> · <span class="risk ${x.band}">risk ${BAND_WORD[x.band]} ~${pctOf(x.risk)}</span></small>
+    <small class="muted">caught: −${x.lose}${x.method === 'water' || x.method === 'iou' ? ' next week' : ''}</small>
+  </button>`;
+}
+
+function cheatButton(st, o, t, ui) {
+  const opts = cheatOptions(st, o);
+  const ok = opts.filter((x) => x.ok);
+  if (!ok.length) {
+    const why = o.want.qty < 2 ? 'needs 2+' : 'no way here';
+    return `<button class="st cheat" disabled title="You can't cheat on this one">Cheat<small>${why}</small></button>`;
   }
-  const risk = riskEstimate(st, t, o);
-  const band = riskBand(risk);
-  const keep = o.want.qty - cheatQty(o.want.qty);
-  const word = { low: 'Low', medium: 'Medium', high: 'High' }[band];
-  return `<button class="st cheat" data-act="answer" data-how="cheat" data-id="${o.id}" title="Hand over ${cheatQty(o.want.qty)} of ${o.want.qty} and keep ${keep}. Chance ${esc(t.name)} counts and notices: about ${Math.round(risk * 100)}%.">Cheat<small class="risk ${band}">risk ${word} ~${Math.round(risk * 100)}%</small></button>`;
+  if (opts.length === 1) {
+    // Level 1: one way to cheat, so the button does it straight away.
+    const x = ok[0];
+    return `<button class="st cheat" data-act="answer" data-how="cheat" data-method="${x.method}" data-id="${o.id}" title="Hand over ${x.send.qty} of ${o.want.qty} and keep ${x.keep} coins' worth. Chance ${esc(t.name)} notices: about ${pctOf(x.risk)}. Caught: you lose ${x.lose}.">Cheat<small class="risk ${x.band}">risk ${BAND_WORD[x.band]} ~${pctOf(x.risk)}</small></button>`;
+  }
+  const best = ok.reduce((a, b) => (a.risk <= b.risk ? a : b));
+  const open = ui.cheatPick === o.id;
+  return `<button class="st cheat${open ? ' on' : ''}" data-act="cheat-open" data-id="${o.id}" aria-expanded="${open}">Cheat ▾<small>${ok.length} ways · from <span class="risk ${best.band}">~${pctOf(best.risk)}</span></small></button>`;
 }
 
 function offerCard(st, o, ui) {
@@ -231,40 +278,66 @@ function offerCard(st, o, ui) {
   const cost = inspectCost(st);
   let counted = '';
   if (o.inspected) {
-    counted = o.exposed
-      ? `<p class="counted bad">Caught ${esc(t.name)} bluffing: ${o.give.qty - cheatQty(o.give.qty)} of the ${esc(goodName(o.give.good, o.give.qty))} weren't there! ${o.answer ? '' : `${esc(t.name)} will hand over all ${o.give.qty} now.`}</p>`
-      : `<p class="counted good">Counted: all ${esc(goodName(o.give.good, o.give.qty))} are there.</p>`;
-  } else if (!o.answer) {
+    if (o.exposed) {
+      const how = {
+        light: `${o.give.qty - Math.max(0, Math.min(Math.ceil(o.give.qty * BAL.cheatKeep), o.give.qty - 1))} of the ${esc(goodName(o.give.good, o.give.qty))} weren't there`,
+        water: `the ${esc(GOODS[o.give.good]?.name || 'crate')} was padded with duds`,
+        swap: `the crate held something cheaper than ${esc(GOODS[o.give.good]?.name || 'promised')}`,
+      }[o.exposedMethod || 'light'];
+      counted = `<p class="counted bad">Caught ${esc(t.name)} bluffing: ${how}! ${o.answer ? '' : `${esc(t.name)} will hand over the real thing now.`}</p>`;
+    } else {
+      counted = `<p class="counted good">Counted: all ${esc(goodName(o.give.good, o.give.qty))} look right.${methodsOf(st).includes('water') ? ' <span class="muted">(Duds can still hide.)</span>' : ''}</p>`;
+    }
+  } else if (!o.answer && !o.later) {
     counted = `<button class="link count" data-act="inspect" data-id="${o.id}" ${p.cash < cost ? 'disabled' : ''}>Count their goods first (${cost} coins)</button>`;
+  }
+  // How likely they mean to short you (record + tell), shown before you answer.
+  let suspicion = '';
+  if (!o.answer && !o.exposed) {
+    const sh = shortOdds(st, t, o);
+    const band = riskBand(sh);
+    suspicion = `<p class="sus small">They might cheat you: <b class="risk ${band}">${BAND_WORD[band]} ~${pctOf(sh)}</b>${o.tell ? ' · <span class="tellchip">👀 looks shifty</span>' : ''}</p>`;
   }
   let act;
   if (o.answer) {
     const word = o.answer === 'fair' ? 'FAIR' : o.answer === 'cheat' ? 'CHEAT' : 'NO';
+    const sent = goodName(o.sentGood || o.want.good, o.sent);
     const what =
       o.answer === 'no'
         ? `You sent ${esc(t.name)} away.`
         : o.answer === 'cheat'
-          ? `You handed over ${esc(goodName(o.want.good, o.sent))}, kept ${o.want.qty - o.sent} back. ${esc(t.name)}'s side arrives tonight.`
-          : `Your ${esc(goodName(o.want.good, o.sent))} went. ${esc(t.name)}'s ${esc(goodName(o.give.good, o.give.qty))} arrive tonight.`;
+          ? {
+              light: `Light sack: you handed over ${esc(sent)}, kept ${o.want.qty - o.sent} back.`,
+              water: `Watered down: ${esc(sent)} real, ${o.want.qty - o.sent} dud${o.want.qty - o.sent === 1 ? '' : 's'}. It comes out next week, or never.`,
+              swap: `Switcheroo: ${esc(sent)} instead of ${esc(GOODS[o.want.good]?.name || '')}.`,
+              iou: `Pay you later: you handed over nothing. They'll know next week.`,
+            }[o.method || 'light'] + ` ${esc(t.name)}'s side arrives tonight.`
+          : `Your ${esc(sent)} went. ${esc(t.name)}'s ${esc(goodName(o.give.good, o.give.qty))} ${o.later ? 'come next week' : 'arrive tonight'}.`;
     act = `<div class="act decided"><span class="stamp ${o.answer}">${word}</span><span class="small">${what}</span></div>`;
+  } else if (cover && ui.cheatPick === o.id) {
+    act = `<div class="act methods">${cheatOptions(st, o).map((x) => methodButton(o, x)).join('')}
+      <button class="link back" data-act="cheat-open" data-id="${o.id}">← Back</button></div>`;
   } else if (cover) {
     act = `<div class="act stamps">
         <button class="st fair" data-act="answer" data-how="fair" data-id="${o.id}">Fair<small>hand over all</small></button>
-        ${cheatButton(st, o, t)}
+        ${cheatButton(st, o, t, ui)}
         <button class="st no" data-act="answer" data-how="no" data-id="${o.id}">No<small>send away</small></button>
       </div>`;
   } else {
     act = `<div class="act stamps"><p class="small bad">You don't have ${esc(goodName(o.want.good, o.want.qty))} any more.</p><button class="st no" data-act="answer" data-how="no" data-id="${o.id}">No</button></div>`;
   }
+  const intro = !t.history.length && t.intro ? `<p class="intro small">${esc(t.intro)}</p>` : '';
   return `
     <article class="card offer${o.answer ? ' answered' : ''}" data-offer="${o.id}">
       <header>${faceSvg(t)} <b>${esc(t.name)}</b> ${moodPill(t)} ${recordPill(t)} ${tagChip(t)}${o.called ? '<span class="ribbon">you asked</span>' : ''}</header>
+      ${intro}
       <div class="swap">
-        <div class="side"><span class="lbl">${esc(t.name)} gives</span><span class="what">${goodIcon(o.give.good)} ${esc(goodName(o.give.good, o.give.qty))}</span><small>worth ${n(v.get)}</small></div>
+        <div class="side"><span class="lbl">${esc(t.name)} gives${o.later ? ' <b>next week</b>' : ''}</span><span class="what">${goodIcon(o.give.good)} ${esc(goodName(o.give.good, o.give.qty))}</span><small>worth ${n(v.get)}</small></div>
         <div class="arrow" aria-hidden="true">⇄</div>
         <div class="side"><span class="lbl">for your</span><span class="what">${goodIcon(o.want.good)} ${esc(goodName(o.want.good, o.want.qty))}</span><small>worth ${n(v.pay)}</small></div>
       </div>
       <p class="verdict ${verdict.tone}">${esc(verdict.text)}</p>
+      ${suspicion}
       ${counted}
       ${act}
     </article>`;
@@ -283,21 +356,54 @@ function dayPage(st, ui) {
     cashLine = `<p class="small good">Cash ${p.cash} + ${coming} coins coming tonight: the ${fee}-coin fee is covered (if they pay in full).</p>`;
   }
   return `
-    ${hint(ui, 'offer', `Fair: hand over what you promised. Cheat: hand over less and keep the rest; the button shows how likely they are to count. No: send them away. Deals arrive at night, and you'll see who was honest.`)}
+    ${hint(ui, 'offer', `Fair: hand over what you promised. Cheat: hand over less and keep the rest; the button shows how likely they are to notice. No: send them away. Rivals cheat too: count their goods when they look shifty. Deals arrive at night.`)}
     ${cashLine}
     ${offers || `<article class="card empty"><p>No one came by today.</p><p class="small muted">Call a rival over, or check the Market for a special.</p></article>`}
     <p class="callline">${st.called ? 'You have used this week\'s call.' : callable ? `Want something? <button class="link" data-act="tab" data-tab="rivals">Call a rival over</button> (one a week).` : 'Nobody will answer a call this week.'}</p>
     ${townCard(st)}`;
 }
 
-function nightPage(st, ui) {
-  const lines = ledgerLines(st)
-    .map((l) => {
-      const t = l.rival != null ? st.traders[l.rival] : null;
-      if (t && l.text.startsWith(t.name + ' ')) return `<li class="${l.tone}">${chip(t)} ${esc(l.text.slice(t.name.length + 1))}</li>`;
-      return `<li class="${l.tone}">${esc(l.text)}</li>`;
+function lineHtml(st, l) {
+  const t = l.rival != null ? st.traders[l.rival] : null;
+  const cls = `${l.tone}${l.big ? ' big' : ''}`;
+  if (t && l.text.startsWith(t.name + ' ')) return `<li class="${cls}">${chip(t)} ${esc(l.text.slice(t.name.length + 1))}</li>`;
+  return `<li class="${cls}">${esc(l.text)}</li>`;
+}
+
+/** Tonight's cheaters, and what you do about them. */
+function confrontCards(st) {
+  return st.grievances
+    .map((g) => {
+      const t = st.traders[g.rival];
+      if (t.bankrupt) return '';
+      const how = { light: 'a light sack', water: 'duds', swap: 'a switcheroo', iou: 'an unpaid debt' }[g.method] || 'a cheat';
+      if (g.done) {
+        const res = {
+          refund: g.result ? `${t.name} paid you back ${g.result} coins.` : `${t.name} refused to pay back a coin. Now they're cross with you, too.`,
+          shame: `You told the whole lane about ${t.name}. Their trade will suffer for ${BAL.shameWeeks} weeks.`,
+          cut: `You cut ${t.name} off. They won't come by for ${BAL.cutWeeks} weeks.`,
+        }[g.done];
+        return `<article class="card confront done"><p>${faceSvg(t)} ${esc(res)}</p></article>`;
+      }
+      const odds = refundOdds(st, t);
+      const band = odds >= 0.6 ? 'likely' : odds >= 0.35 ? 'maybe' : 'unlikely';
+      return `<article class="card confront">
+        <h3>${faceSvg(t)} ${esc(t.name)} cheated you with ${how} (${g.value} coins)</h3>
+        <div class="cbtns">
+          <button class="cb" data-act="confront" data-g="${g.id}" data-how="refund"><b>Demand it back</b><small>pays up: ${band} (~${pctOf(odds)})</small></button>
+          <button class="cb" data-act="confront" data-g="${g.id}" data-how="shame"><b>Spread the word</b><small>their trade suffers ${BAL.shameWeeks} wks</small></button>
+          <button class="cb" data-act="confront" data-g="${g.id}" data-how="cut"><b>Cut them off</b><small>no visits for ${BAL.cutWeeks} wks</small></button>
+        </div>
+        <p class="small muted">Or let it go: do nothing.</p>
+      </article>`;
     })
     .join('');
+}
+
+function nightPage(st, ui) {
+  const all = ledgerLines(st);
+  const lines = all.filter((l) => !l.witness).map((l) => lineHtml(st, l)).join('');
+  const seen = all.filter((l) => l.witness).map((l) => lineHtml(st, l)).join('');
   const story = weekStory(st);
   const storyCard = story
     ? `<article class="card story"><h3>Your worth this week: <span class="${story.total >= 0 ? 'good' : 'bad'}">${signed(story.total)}</span></h3>
@@ -321,6 +427,8 @@ function nightPage(st, ui) {
   return `
     ${hint(ui, 'night', 'At night deals settle and cheats come out. Everyone pays the stall fee; anyone who can\'t is out.')}
     <article class="card ledger"><h2>Night · ${esc(weekShort(st))}</h2><ul>${lines}</ul></article>
+    ${st.result ? '' : confrontCards(st)}
+    ${seen ? `<article class="card lane"><h3>Seen in the lane tonight</h3><ul>${seen}</ul></article>` : ''}
     ${storyCard}
     <article class="card standings"><h3>Net worth tonight</h3><ol>${rows}</ol></article>`;
 }
@@ -406,7 +514,8 @@ export function rivalsPage(st, ui) {
       return `
       <article class="card rival${t.bankrupt ? ' out' : ''}">
         <header>${faceSvg(t)} <b>${esc(t.name)}</b> ${moodPill(t)} ${tagChip(t)}
-          ${reveal ? `<span class="typecard">${esc(typeName(t))}</span>` : ''}</header>
+          ${reveal ? `<span class="typecard">${esc(typeName(t))}</span>` : ''}${t.cut > st.week ? `<span class="ribbon">cut off to wk ${t.cut}</span>` : ''}</header>
+        ${t.intro && !reveal ? `<p class="intro small">${esc(t.intro)}</p>` : ''}
         ${reveal ? `<p class="small">${esc(TYPES[t.type].blurb)}</p>` : ''}
         <p class="small">${recordPill(t)} ${t.bankrupt ? `· out in week ${t.outWeek}` : ''}</p>
         ${tagSection(st, t, ui)}
@@ -420,8 +529,10 @@ export function rivalsPage(st, ui) {
       </article>`;
     })
     .join('');
+  const rb = repBand(st.heat);
   return `<p class="mhead"><b>Mood</b> is how a rival feels about you (friendly rivals count less). <b>Record</b> is how they've dealt with you. Types stay hidden until a rival is out, but you can guess them.</p>
-    <p class="small legend">Record: <i class="h good">✓</i> dealt fair · <i class="h bad">✗</i> shorted you (or tried) · <i class="h caught">!</i> caught your cheat</p>${cards}`;
+    <p class="small repline">Your reputation: <b class="rep r${rb}">${esc(repWord(st.heat))}</b>. ${rb === 0 ? 'Nobody suspects a thing.' : rb <= 2 ? 'People talk: every cheat, caught or not, gets around. It fades week by week.' : 'Everyone counts your goods twice and offers less. Lie low for a while.'}</p>
+    <p class="small legend">Record: <i class="h good">✓</i> dealt fair · <i class="h bad">✗</i> cheated you (or tried) · <i class="h caught">!</i> caught your cheat</p>${cards}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -467,10 +578,12 @@ export function titleScreen(prog, save, tap) {
       <details class="how"><summary>How to play</summary>
         <ul class="howto">
           <li><span class="hdraw">☀ → ☾</span><span>Each week: news at dawn, trade in the day, settle at night. ${tap} <b>Next</b> (or press Space). No timer.</span></li>
-          <li><span class="hdraw"><i class="pill fair">Fair</i><i class="pill cheat">Cheat</i><i class="pill no">No</i></span><span>Rivals bring offers. <b>Cheat</b> hands over less; the button shows the risk they count. Friendly rivals rarely count.</span></li>
+          <li><span class="hdraw"><i class="pill fair">Fair</i><i class="pill cheat">Cheat</i><i class="pill no">No</i></span><span>Rivals bring offers. <b>Cheat</b> hands over less; the button shows the risk they notice. Friendly rivals rarely count. Later levels add new tricks: duds, switcheroos, unpaid debts.</span></li>
+          <li><span class="hdraw">👀</span><span>Rivals cheat you the same ways. Watch for shifty looks, read their record, and confront cheaters at night.</span></li>
+          <li><span class="hdraw"><i class="rep r0">Spotless</i></span><span>Your <b>reputation</b>: every cheat gets talked about. The worse it is, the closer everyone counts. Clean runs and master liars can both win.</span></li>
           <li><span class="hdraw">${doodleFace}<i class="h good">✓</i><i class="h bad">✗</i></span><span>The face is their <b>mood</b> toward you. The ✓ ✗ marks are their <b>record</b>: who shorted whom.</span></li>
           <li><span class="hdraw">${goodIcon('coins')}🔍</span><span>Pay a few coins to <b>count their goods</b> before you answer: a liar who's caught hands over everything.</span></li>
-          <li><span class="hdraw">?</span><span>Guess a rival's type. Right guesses pay coins.</span></li>
+          <li><span class="hdraw">?</span><span>Guess a rival's type. Right guesses pay coins; wrong ones cost a little.</span></li>
           <li><span class="hdraw">🏁</span><span>The fee rises all year; can't pay and you're out. Be the last stall standing, or the richest at the end. A top-2 finish unlocks the next level.</span></li>
         </ul>
       </details>
@@ -498,6 +611,7 @@ export function setupScreen(level, picked, bonus = 0) {
       <p class="kicker">Level ${level}: ${esc(rules.title)} · ${rules.weeks} weeks · ${rules.rivals} rivals</p>
       <h2>Pick ${rules.pick} goods to start with</h2>
       <p class="small">Each is about 60 coins of stock. You also get ${BAL.startCash} coins${bonus ? ` <b class="good">+${bonus} head start</b> for your last finish` : ''}.</p>
+      ${newTrick(level) ? `<p class="small trickline">New trick this level: <b>${esc(METHODS[newTrick(level)].name)}</b> (${esc(METHODS[newTrick(level)].verb)}).</p>` : ''}
       <div class="picks" style="--cols:${cols}">${cards}</div>
       <div class="sticky-foot"><button class="big" data-act="start" ${ready ? '' : 'disabled'}>${ready ? 'Open my stall' : `Pick ${rules.pick - picked.length} more`}</button></div>
     </div>`;
@@ -528,7 +642,8 @@ export function resultScreen(st, prog) {
       <p>${r.win ? (r.reason === 'last' ? 'Every rival packed up before you did.' : `You finished the year with ${n(p.worth)} coins, more than anyone.`) : r.reason === 'bust' ? `Your best week was week ${s.bestWeek} (${n(s.bestWorth)} coins).` : `You finished ${ordinal(r.place)} with ${n(p.worth)} coins.`}</p>
       <p class="unlock">${unlockLine}</p>
       <ul class="final">${rows}</ul>
-      <p class="small">Fair deals ${s.fair} · cheats ${s.cheats} (caught ${s.caught}) · bluffs you caught ${s.exposed} · shorted by rivals ${s.shorted} · right guesses ${s.tagsRight}</p>
+      <p class="small">Fair deals ${s.fair} · cheats ${s.cheats} (caught ${s.caught})${Object.entries(s.m || {}).filter(([, v]) => v.n).map(([m, v]) => ` · ${esc(methodName(m))} ×${v.n}`).join('')} · bluffs you caught ${s.exposed} · cheated by rivals ${s.shorted} · confronts ${s.confronts || 0} · right guesses ${s.tagsRight} · reputation: ${esc(repWord(st.heat))}</p>
+      <p class="small muted">${s.cheats === 0 ? 'A clean run: not one cheat.' : s.caught === 0 ? 'Master liar: never caught.' : ''}</p>
       <div class="row">
         ${canNext ? `<button class="big" data-act="next-level">Next: Level ${Math.min(prog.unlocked, next)}</button><button class="big alt" data-act="retry">Play again</button>` : `<button class="big" data-act="retry">Try again</button>`}
         <button class="big alt" data-act="menu">Menu</button>

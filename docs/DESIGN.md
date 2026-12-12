@@ -57,8 +57,49 @@ Offers left unanswered when you tap Next count as No (the Next button says so if
 - At night the rival may count it. The chance is `type catch rate × mood factor × size factor`, clamped 3%–95%. Mood factor by trust −3…+3: 1.7, 1.5, 1.25, 1, 0.8, 0.6, 0.45 (friendly rivals count less). Size factor: the share you held back over 0.4, clamped 0.75–1.3. **Caught:** they pay only for what arrived, at half (`floor(their side × sent / promised × 0.5)`), and their trust drops by 1. A Gossip tells everyone (every rival −1). **Not caught:** you profit and they think it was fair.
 - **The Cheat button shows the risk** ("risk Low ~12%"). It uses only what you can see: a Bayesian guess over the level's types, replaying each type's strategy against your record with that rival (who shorted whom) and the catches so far. Bands: Low under 25%, Medium under 50%, High above. A confirmed type guess makes it exact. The simulator checks the bands match what happens (BALANCE.md).
 - **Count their goods** (costs `max(2, round(fee × 0.4))` coins), before you answer: if they meant to short you, you see it, and they hand over everything. Their record shows ✗ (tried).
-- **They cheat:** you always find out at night ("Rex shorted you 2 Fish!"), because it has to be readable.
+- **They cheat:** you always find out at night ("T-Rex shorted you! A light sack: 3 Fish of 5."), because it has to be readable.
 - **Spoilage** (level 5 on): 5% of deliveries of 2+ units lose one unit on the road. On your side, a rival may read that as a cheat. On theirs, the ledger says "1 Fish short. Spoiled on the road, or shorted?"
+
+### Ways to cheat (round 3): one more each level
+| Method | From level | What you hand over | Who notices, and when | Caught |
+| --- | --- | --- | --- | --- |
+| **Light sack** | 1 | `min(ceil(q × 0.6), q − 1)` of q | Tonight, at their *count* sense | Half pay for what arrived, trust −1 |
+| **Watered down** | 2 | The full count, but 40% (at least 1) are duds | **Next week**, at 0.8 × their *nose* | Repay the duds × 1.5 in coins, trust −2 |
+| **Switcheroo** | 3 | The same count of your cheapest good worth ≤ 75% of the promised one | Tonight, at their *eye* | Half pay for the value that arrived, trust −1 |
+| **Pay you later** | 4 | Nothing ("I'll pay next week") | **Always**, next week. They come to collect at their *chase* rate | Trust −3 either way; collected = pay 1.5 × the value |
+
+- Each type has its own senses (count, nose, eye, chase), so the right method depends on who you're cheating. The odds also scale with their mood (friendly rivals look less), the size of a light sack, and your reputation.
+- Every method's button shows the risk worked out from what you can see, plus coins kept if it works and coins lost if caught. In level 1 there's one method, so the Cheat button acts straight away. From level 2, Cheat ▾ opens a chooser.
+- In the last week, anything still due comes out the same night (no free debts at year end).
+
+### Rivals cheat you the same ways
+- A rival who means to cheat picks their favourite method (Shark: switcheroo; Sniffer and Hoarder: duds; Dice: debts), or another the level allows.
+- From level 4, some coin offers are on **credit** ("pays next week", +15%). A cheat on credit never pays.
+- **Tells:** some types look shifty (👀) when they mean to cheat, and nervous types look shifty anyway. The card shows "They might cheat you: Low ~12%", worked out from your record with them and the tell.
+- **Count their goods** finds a light sack or a switch every time, and duds 60% of the time. It can't check credit.
+
+### Confronting (night)
+Each cheat of theirs that comes out gives you one choice that night:
+- **Demand it back:** paid back at their type's refund rate (shown as likely, maybe or unlikely). If they refuse, their trust in you drops by 1.
+- **Spread the word:** their town trade drops to 30% for 4 weeks, and every other rival treats them as a cheat.
+- **Cut them off:** they don't visit and won't answer calls for 6 weeks.
+
+### Reputation
+- A number from 0 to 10, shown as Spotless, Clean, Talked about, Shady or Notorious.
+- It rises: +0.4 for a cheat nobody caught, +2 when caught (+1 more with a Gossip), +2 for an unpaid debt.
+- It falls: −0.25 per fair deal, −0.3 per week, −0.5 when you spread the word about a real cheat.
+- Each point makes every rival 7% likelier to notice and 1.5% less generous.
+
+### The night report
+- Your deals settle first, with **CAUGHT!** lines in large red.
+- Next come the confront cards.
+- Then **Seen in the lane tonight:** one or two cheats between rivals that you witnessed (who, how, and whether the victim noticed), with speech bubbles in the scene.
+
+### Rival names
+- Three pools are dealt evenly: crime/western-style first names, sitcom-style first names and dino nicknames. A 9-rival market gets 3 of each.
+- First names only, never surnames, quotes, outfits or props that copy anyone. Looks (prop and colour) are dealt separately.
+- Each rival has a one-line original intro, shown on their first offer and their rival card.
+- Long names are squeezed to fit the stall sign.
 
 ### Trust (−3 to +3, start 0)
 - A deal they think was fair: +1. A caught cheat: −1. Shown as **mood** (a face badge on their awning and a "Mood: Friendly" pill), never as honesty. Their **record** with you (✓ fair, ✗ shorted you, ! caught your cheat) sits next to it on every card, so a friendly face beside ✗✗✗ is never hidden.
@@ -83,7 +124,7 @@ One a week. Choose a rival (trust −1 or better) and a good on their stall. The
 - Levels longer than 13 weeks stop for a **season card** at weeks 14, 27 and 40 ("Season 2 of 4 · Summer"): the game saves every week, so it's a natural place to stop.
 
 ### Rivals offscreen
-Each night rivals meet in pairs (3 rounds, plus one extra "hunting" round for each Shark, who picks someone still trusting it) and play a prisoner's dilemma with the same type strategies they use on you. Both fair: +R each. One cheats: the victim catches it with its usual catch odds; caught, the cheater forfeits its delivery (as you do); missed, +T / −S. Both cheat: −P each. Stakes grow slower than the fee (`fee^0.6`), shrink by 30% in tense weeks, and every stall also earns a little from townsfolk. Half of those cheats leak out as card notes ("shorted Bea", "caught shorting Mo"), which is a tell for you.
+Each night rivals meet in pairs (3 rounds, plus one extra "hunting" round for each Shark, who picks someone still trusting it) and play a prisoner's dilemma with the same type strategies they use on you. Both fair: +R each. One cheats: the victim catches it with its usual catch odds; caught, the cheater forfeits its delivery (as you do); missed, +T / −S. Both cheat: −P each. Stakes grow slower than the fee (`fee^0.6`), shrink by 30% in tense weeks, and every stall also earns a little from townsfolk. Half of those cheats leak out as card notes ("cheated Sadie", "caught cheating Ross"), which is a tell for you.
 
 ---
 
@@ -105,20 +146,22 @@ Types are shuffled onto names every run. Every game has exactly one Shark (two i
 | The Panic Seller | Fair | Dumps half its stock on bad news; visits twice as often and very generously in tense weeks | 30% |
 | The Gossip | Fair | Tells everyone when it catches you | 60% |
 
-**Looks (props and colours, never hats):**
+**Looks (props and colours, never hats), dealt separately from names (see Rival names in §3):**
 
-| Name | Prop | Colour |
-| --- | --- | --- |
-| Bea | long scarf | teal `#2a9d8f` |
-| Rex | walking cane | brick red `#c0392b` |
-| Pip | backpack | mustard `#d4a017` |
-| Mo | apron | sage `#6a994e` |
-| Ida | round glasses | plum `#8e5bb5` |
-| Tam | pipe | walnut `#8d6e63` |
-| Lu | umbrella | sky `#3a86c8` |
-| Ned | big sack | orange `#e07a2f` (was Oz, which read as "O3" in the hand font) |
-| Kit | bow tie | rose `#d6588f` |
-| You | pencil behind the ear | indigo `#2f3e9e` |
+| Prop | Colour |
+| --- | --- |
+| long scarf | teal `#2a9d8f` |
+| walking cane | brick red `#c0392b` |
+| backpack | mustard `#d4a017` |
+| apron | sage `#6a994e` |
+| round glasses | plum `#8e5bb5` |
+| pipe | walnut `#8d6e63` |
+| umbrella | sky `#3a86c8` |
+| big sack | orange `#e07a2f` |
+| bow tie | rose `#d6588f` |
+| You: pencil behind the ear | indigo `#2f3e9e` |
+
+**Names** (round 3): Michael, Trevor, Franklin, Arthur, Dutch, Sadie, John · Joey, Ross, Rachel, Monica, Chandler, Phoebe, Gunther · T-Rex, Raptor, Spike, Dino, Bronto, Stego.
 
 Each rival's stall awning carries their colour. Their card shows the face (trust), the last 4 notes, your deal history (✓ fair, ✗ shorted, ? caught you) and the type once revealed.
 

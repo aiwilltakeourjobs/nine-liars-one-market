@@ -83,3 +83,30 @@ test('HUD worth does not dip when you hand goods over during the day', () => {
     assert.equal(worthOf(Desk.hud(st, ui)), before, `seed ${seed}`);
   }
 });
+
+test('cheat chooser lists every way with its risk; confront card at night', () => {
+  for (let seed = 1; seed < 200; seed++) {
+    const st = E.newGame({ level: 4, seed });
+    E.startWeek(st);
+    E.openDay(st);
+    const o = st.offers.find((x) => E.cheatOptions(st, x).filter((y) => y.ok).length >= 2);
+    if (!o) continue;
+    const ui = { tab: 'today', qty: {}, hints: {}, cheatPick: null };
+    const closed = Desk.today(st, ui);
+    check(closed, 'day, chooser closed');
+    assert.match(closed, /Cheat ▾/);
+    ui.cheatPick = o.id;
+    const open = Desk.today(st, ui);
+    check(open, 'day, chooser open');
+    assert.match(open, /data-method="iou"|data-method="light"/);
+    assert.match(open, /risk (Low|Medium|High)/);
+    for (const x of st.offers) E.answer(st, x.id, 'fair');
+    E.endDay(st);
+    st.grievances.push({ id: 99, rival: 1, method: 'light', value: 12, done: null });
+    const night = Desk.today(st, ui);
+    check(night, 'night with a grievance');
+    assert.match(night, /Demand it back/);
+    return;
+  }
+  assert.fail('no level 4 offer with two ways to cheat');
+});

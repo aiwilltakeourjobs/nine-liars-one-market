@@ -7,6 +7,7 @@ import * as E from '../src/core/engine.js';
 import { decide, remember, newMemory } from '../src/core/strategy.js';
 import { BAL, GOODS, TYPES, levelRules, feeFor, startUnits, calendar } from '../src/core/data.js';
 import { BOTS } from '../tools/sim/bots.mjs';
+import { NAME_POOLS } from '../src/core/data.js';
 import { runOne } from '../tools/balance.mjs';
 
 const seq = (arr) => {
@@ -184,9 +185,10 @@ test('fair deal: your goods leave now, theirs arrive at night, trust rises', () 
   const o = st.offers[0]; // the Honest
   const t = st.traders[o.rival];
   const p = E.player(st);
-  const before = p.stock[o.want.good];
+  const mine = () => (o.want.good === E.COINS ? p.cash : p.stock[o.want.good]);
+  const before = mine();
   assert.ok(E.answer(st, o.id, 'fair'));
-  assert.equal(p.stock[o.want.good], before - o.want.qty);
+  assert.equal(mine(), before - o.want.qty);
   const gotBefore = o.give.good === E.COINS ? p.cash : p.stock[o.give.good] || 0;
   E.answer(st, st.offers[1].id, 'no');
   E.endDay(st);
@@ -498,7 +500,7 @@ test('type odds: a rival who shorted you every time is most likely a cheat type'
 test('counting goods: costs coins; a planned short is exposed and delivered in full', () => {
   for (let seed = 1; seed < 400; seed++) {
     const st = dayWith(3, seed);
-    const o = st.offers.find((x) => x.plan === 'cheat');
+    const o = st.offers.find((x) => x.plan === 'cheat' && x.theirMethod !== 'water'); // duds hide from a quick look
     if (!o) continue;
     const p = E.player(st);
     const cash = p.cash;
@@ -601,4 +603,178 @@ test('calls: no deal means the call is not used up', () => {
 test('start bonus from the last level carries into the next', () => {
   const st = E.newGame({ level: 2, seed: 1, bonus: 25 });
   assert.equal(E.player(st).cash, BAL.startCash + 25);
+});
+
+// ---------------------------------------------------------------------------
+// Round 3: ways to cheat, reputation, confronting, names
+
+/** A day in level `level` with a coverable offer whose method m is possible. */
+function offerFor(level, m, from = 1) {
+  for (let seed = from; seed < from + 600; seed++) {
+    const st = dayWith(level, seed);
+    const o = st.offers.find((x) => E.canMethod(st, x, m) && (x.want.good === E.COINS ? E.player(st).cash : E.player(st).stock[x.want.good] || 0) >= x.want.qty);
+    if (o) return { st, o };
+  }
+  throw new Error(`no offer for ${m}`);
+}
+
+test('methods unlock one per level: light, then water, swap, pay-you-later', () => {
+  assert.deepEqual(E.methodsOf({ level: 1 }), ['light']);
+  assert.deepEqual(E.methodsOf({ level: 2 }), ['light', 'water']);
+  assert.deepEqual(E.methodsOf({ level: 3 }), ['light', 'water', 'swap']);
+  assert.deepEqual(E.methodsOf({ level: 5 }), ['light', 'water', 'swap', 'iou']);
+  const { st, o } = offerFor(1, 'light');
+  assert.equal(E.answer(st, o.id, 'cheat', 'water'), false, 'no duds in level 1');
+});
+
+test('watered down: full count tonight, duds come out next week (or never)', () => {
+  let caughtOnce = false;
+  let safeOnce = false;
+  for (let k = 0; k < 40 && !(caughtOnce && safeOnce); k++) {
+    const { st, o } = offerFor(2, 'water', 1 + k * 15);
+    const t = st.traders[o.rival];
+    for (const x of st.offers) if (x !== o) E.answer(st, x.id, 'no');
+    assert.ok(E.answer(st, o.id, 'cheat', 'water'));
+    assert.equal(o.sent, o.want.qty - E.waterKept(o.want.qty));
+    E.endDay(st);
+    if (st.pendingBust || st.result) continue;
+    assert.ok(!st.ledger.some((e) => e.kind === 'deal' && e.caught), 'nobody finds duds the same night');
+    assert.equal(t.history.at(-1).pending, true);
+    E.startWeek(st);
+    E.openDay(st);
+    for (const x of st.offers) E.answer(st, x.id, 'no');
+    E.endDay(st);
+    const out = st.ledger.find((e) => e.kind === 'waterCaught' || e.kind === 'waterSafe');
+    if (!out) continue;
+    if (out.kind === 'waterCaught') caughtOnce = true;
+    else safeOnce = true;
+    assert.equal(t.history.find((h) => h.method === 'water').pending, false);
+  }
+  assert.ok(caughtOnce && safeOnce, 'both outcomes happen');
+});
+
+test('switcheroo hands over the same count of something cheaper', () => {
+  const { st, o } = offerFor(3, 'swap');
+  const sub = E.swapGood(st, o);
+  assert.ok(E.priceOf(st, sub) <= E.priceOf(st, o.want.good) * 0.75);
+  const before = E.player(st).stock[sub];
+  assert.ok(E.answer(st, o.id, 'cheat', 'swap'));
+  assert.equal(E.player(st).stock[sub], before - o.want.qty);
+  assert.equal(o.sentGood, sub);
+});
+
+test('pay you later: nothing leaves now; next week they always know, trust hits bottom', () => {
+  const { st, o } = offerFor(4, 'iou');
+  const t = st.traders[o.rival];
+  for (const x of st.offers) if (x !== o) E.answer(st, x.id, 'no');
+  const stock = { ...E.player(st).stock };
+  const cash = E.player(st).cash;
+  assert.ok(E.answer(st, o.id, 'cheat', 'iou'));
+  assert.equal(o.sent, 0);
+  assert.deepEqual(E.player(st).stock, stock);
+  assert.equal(E.player(st).cash, cash);
+  E.endDay(st);
+  if (st.pendingBust) return;
+  E.startWeek(st);
+  E.openDay(st);
+  for (const x of st.offers) E.answer(st, x.id, 'no');
+  const heat = st.heat;
+  E.endDay(st);
+  if (t.bankrupt) return;
+  assert.equal(t.trust, -3);
+  assert.ok(st.heat > heat, 'word gets around');
+  assert.ok(st.ledger.some((e) => e.kind === 'iou'));
+});
+
+test('the last week settles everything still to come out (no free debts at year end)', () => {
+  const { st, o } = offerFor(4, 'iou');
+  st.week = E.rulesOf(st).weeks;
+  for (const x of st.offers) if (x !== o) E.answer(st, x.id, 'no');
+  E.answer(st, o.id, 'cheat', 'iou');
+  E.endDay(st);
+  assert.equal(st.later.length, 0);
+});
+
+test('reputation: cheats raise it, it fades weekly, and it makes everyone count closer', () => {
+  const { st, o } = offerFor(1, 'light');
+  const t = st.traders[o.rival];
+  const r0 = E.catchChance(st, t, o, 'light');
+  st.heat = 6;
+  assert.ok(E.catchChance(st, t, o, 'light') > r0);
+  assert.ok(E.riskEstimate(st, t, o, 'light') > 0);
+  assert.equal(E.repBand(0), 0);
+  assert.equal(E.repBand(6), 3);
+  E.answer(st, o.id, 'no');
+  for (const x of st.offers) if (!x.answer) E.answer(st, x.id, 'no');
+  E.endDay(st);
+  const h = st.heat;
+  E.startWeek(st);
+  assert.ok(st.heat < h, 'talk dies down');
+});
+
+test('confronting: refund, spread the word, cut off; once each, at night only', () => {
+  for (let seed = 1; seed < 500; seed++) {
+    const st = dayWith(2, seed);
+    const o = st.offers.find((x) => x.plan === 'cheat' && (x.theirMethod === 'light' || x.theirMethod === 'swap') && x.give.qty >= 2);
+    if (!o) continue;
+    const p = E.player(st);
+    if ((o.want.good === E.COINS ? p.cash : p.stock[o.want.good] || 0) < o.want.qty) continue;
+    for (const x of st.offers) E.answer(st, x.id, x === o ? 'fair' : 'no');
+    E.endDay(st);
+    if (st.pendingBust || st.result || !st.grievances.length) continue;
+    const g = st.grievances[0];
+    const t = st.traders[g.rival];
+    assert.ok(E.confront(st, g.id, 'cut'));
+    assert.equal(E.confront(st, g.id, 'refund'), false, 'once');
+    assert.ok(t.cut > st.week);
+    E.startWeek(st);
+    assert.equal(st.grievances.length, 0, 'grievances last one night');
+    E.openDay(st);
+    assert.ok(!st.offers.some((x) => x.rival === t.id), 'a cut-off rival stays away');
+    assert.equal(E.canCall(st, t), false);
+    return;
+  }
+  assert.fail('no grievance found');
+});
+
+test('names: dealt evenly from the three pools, first names only, every run shuffled', () => {
+  for (let seed = 1; seed < 30; seed++) {
+    const st = E.newGame({ level: 3, seed });
+    const names = st.traders.slice(1).map((t) => t.name);
+    assert.equal(new Set(names).size, names.length);
+    for (const pool of NAME_POOLS) {
+      const n = names.filter((x) => pool.some((y) => y.name === x)).length;
+      assert.equal(n, 3, `3 per pool in a 9-rival market (seed ${seed})`);
+    }
+    for (const t of st.traders.slice(1)) {
+      assert.ok(!/\s/.test(t.name), 'one word');
+      assert.ok(t.intro.length > 5);
+    }
+  }
+  const a = E.newGame({ level: 1, seed: 1 }).traders.slice(1).map((t) => `${t.name}:${t.type}`);
+  const b = E.newGame({ level: 1, seed: 2 }).traders.slice(1).map((t) => `${t.name}:${t.type}`);
+  assert.notDeepEqual(a, b);
+});
+
+test('risk shown per method uses only what you can see', () => {
+  const { st, o } = offerFor(3, 'swap');
+  const t = st.traders[o.rival];
+  const opts = E.cheatOptions(st, o).filter((x) => x.ok);
+  assert.ok(opts.length >= 2);
+  const real = t.type;
+  const before = opts.map((x) => x.risk);
+  t.type = real === 'shark' ? 'honest' : 'shark';
+  const after = E.cheatOptions(st, o).filter((x) => x.ok).map((x) => x.risk);
+  t.type = real;
+  assert.deepEqual(after, before, 'the hidden type never leaks into the shown risk');
+});
+
+test('shifty looks and the record shape the "might cheat you" odds', () => {
+  const { st, o } = offerFor(1, 'light');
+  const t = st.traders[o.rival];
+  o.tell = false;
+  const calm = E.shortOdds(st, t, o);
+  o.tell = true;
+  const shifty = E.shortOdds(st, t, o);
+  assert.ok(shifty > calm);
 });
