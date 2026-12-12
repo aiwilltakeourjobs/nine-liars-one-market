@@ -1,6 +1,6 @@
 // text.js: every sentence the game shows, built from the engine state.
 
-import { GOODS, EVENTS, TYPES, METHODS, calendar, beatAt } from '../core/data.js';
+import { GOODS, EVENTS, TYPES, METHODS, BAL, calendar, beatAt } from '../core/data.js';
 import { eventsAt, rulesOf, forecastMult, priceOf, COINS, repBand } from '../core/engine.js';
 
 /** Your reputation in a word, and what it does. */
@@ -13,6 +13,32 @@ export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 export function goodName(g, qty) {
   if (g === COINS) return `${qty} coin${qty === 1 ? '' : 's'}`;
   return `${qty} ${GOODS[g].name}`;
+}
+/** "1 sack" / "3 sacks": a word that agrees with its number. */
+export const plural = (q, one, many = `${one}s`) => `${q} ${q === 1 ? one : many}`;
+
+/** What a tip or a bit of gossip says about rival t. */
+export function traitText(t, trait) {
+  return {
+    alert: `${t.name} counts every coin twice.`,
+    careless: `${t.name} never counts a delivery.`,
+    checks: `${t.name} checks a delivery now and then.`,
+    straight: `${t.name} has never shorted anyone.`,
+    crooked: `${t.name} was seen shorting a farmer.`,
+    mirror: `${t.name} treats people the way they're treated.`,
+    'fav:light': `${t.name} likes to hand over a light sack.`,
+    'fav:water': `${t.name} has been passing off duds in full crates.`,
+    'fav:swap': `${t.name} likes to swap in something cheaper when nobody's looking.`,
+    'fav:iou': `${t.name} owes half the lane money.`,
+    'sharp:light': `${t.name} weighs every sack.`,
+    'sharp:water': `${t.name} can spot a dud from across the square.`,
+    'sharp:swap': `${t.name} checks every crate is what was promised.`,
+    'sharp:iou': `${t.name} always collects a debt. Always.`,
+    'blind:light': `${t.name} never weighs a sack.`,
+    'blind:water': `${t.name} never looks inside a crate.`,
+    'blind:swap': `${t.name} can't tell one sack from another.`,
+    'blind:iou': `${t.name} forgets who owes what.`,
+  }[trait] || `${t.name} is hard to read.`;
 }
 
 /** The one week label: "Week 9 of 13 · May". */
@@ -89,25 +115,40 @@ export function forecast(st) {
   const curBeat = beatAt(st.week);
   const lines = [];
   const fx = [];
+  const touched = new Set();
   if (nextBeat && nextBeat !== curBeat) {
     lines.push(`${nextBeat.title} (on the calendar)`);
-    const t = fxText(nextBeat.fx, st.goods);
-    if (t) fx.push(t);
+    for (const g of Object.keys(nextBeat.fx)) touched.add(g);
   } else if (!nextBeat && curBeat) {
     lines.push(`${curBeat.title} ends`);
   }
   if (f.shown) {
     const e = EVENTS[f.shown];
     lines.push(`${e.hint} ${e.title} likely.`);
-    let t = fxText(e.fx, st.goods);
-    if (e.fee) t = 'Stall fee doubled';
-    if (e.ratWheat) t = 'Wheat stores at risk';
-    if (e.allFx) t = [t, `everything else ${Math.round((1 - e.allFx) * 100)}% cheaper`].filter(Boolean).join(' · ');
-    if (t) fx.push(t);
+    for (const g of Object.keys(e.fx)) touched.add(g);
+    if (e.fee) fx.push('Stall fee doubled');
+    if (e.ratWheat) fx.push('Wheat stores at risk');
+    if (e.allFx) fx.push(`everything else ${Math.round((1 - e.allFx) * 100)}% cheaper`);
   } else {
     lines.push('No news on the roads.');
   }
-  return { title: lines.join(' '), fx: fx.join(' · '), sure: f.trusted ? 1 : f.sure, trusted: f.trusted };
+  // One line per good, with the price everything together points to (beat and events).
+  const prices = [];
+  for (const g of st.goods) {
+    if (!touched.has(g)) continue;
+    const base = GOODS[g].base;
+    const m = forecastMult(st, g);
+    const to = Math.round(Math.min(base * BAL.clampHi, Math.max(base * BAL.clampLo, base * m)));
+    if (Math.abs(m - 1) < 0.05) continue;
+    prices.push(`${GOODS[g].name} ${m >= 1 ? 'up' : 'down'} to ~${to}`);
+  }
+  fx.unshift(...prices);
+  const rec = st.fcRecord && st.fcRecord.total ? st.fcRecord : null;
+  return {
+    title: lines.join(' '), fx: fx.join(' · '), sure: f.trusted ? 1 : f.sure, trusted: f.trusted,
+    record: rec ? `Right ${rec.right} of ${rec.total} this level` : '',
+    miss: st.fcMiss ? (st.fcMiss.said ? `Last week's forecast was wrong: no ${EVENTS[st.fcMiss.said].title.toLowerCase()}${st.whisper ? ', only a whiff of it' : ''}.` : `Last week's forecast missed ${EVENTS[st.fcMiss.came].title.toLowerCase()}.`) : '',
+  };
 }
 
 /** Which of your goods the forecast says will move next week (for the dawn card). */
@@ -129,24 +170,7 @@ export function trustWord(trust) {
 /** A true thing the town says, from the engine's tip trait. */
 export function tipText(st) {
   if (!st.tip) return '';
-  const t = st.traders[st.tip.rival];
-  return {
-    alert: `${t.name} counts every coin twice.`,
-    careless: `${t.name} never counts a delivery.`,
-    checks: `${t.name} checks a delivery now and then.`,
-    straight: `${t.name} has never shorted anyone.`,
-    crooked: `${t.name} was seen shorting a farmer.`,
-    mirror: `${t.name} treats people the way they're treated.`,
-    'fav:water': `${t.name} has been passing off duds in full crates.`,
-    'fav:swap': `${t.name} likes to swap in something cheaper when nobody's looking.`,
-    'fav:iou': `${t.name} owes half the lane money.`,
-    'sharp:water': `${t.name} can spot a dud from across the square.`,
-    'sharp:swap': `${t.name} checks every crate is what was promised.`,
-    'sharp:iou': `${t.name} always collects a debt. Always.`,
-    'blind:water': `${t.name} never looks inside a crate.`,
-    'blind:swap': `${t.name} can't tell one sack from another.`,
-    'blind:iou': `${t.name} forgets who owes what.`,
-  }[st.tip.trait];
+  return traitText(st.traders[st.tip.rival], st.tip.trait);
 }
 
 /** The week's special in words. */
@@ -199,7 +223,7 @@ export function ledgerLines(st) {
         } else if (e.theirMethod === 'swap' && e.short > 0) {
           out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', big: true, text: `${name} pulled a switcheroo! You got ${goodName(e.gotGood, e.got)} instead of ${goodName(e.give.good, e.give.qty)}.` });
         } else if (e.spoiled) {
-          out.push({ tone: 'warn', rival: t.id, text: `1 ${GOODS[e.give.good].name} short from ${name}. Spoiled on the road, or shorted?` });
+          out.push({ tone: 'warn', rival: t.id, text: `One ${GOODS[e.give.good].name} short from ${name}. Spoiled on the road, or shorted?` });
         } else if (e.exposed) {
           out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${name} handed over all ${goodName(e.give.good, e.give.qty)} after you caught the bluff.` });
         } else if (e.later) {
@@ -253,16 +277,50 @@ export function ledgerLines(st) {
         break;
       }
       case 'fee':
-        out.push({ tone: 'info', text: `Everyone paid the stall fee: ${e.fee} coins.` });
+        out.push({ tone: 'info', small: true, text: `Everyone paid the stall fee: ${e.fee} coins.${e.levy ? ` You also paid the guild levy on being well ahead: ${e.levy}.` : ''}` });
+        break;
+      case 'tipBought':
+        out.push({ tone: 'info', rival: t.id, text: `${t.name} whispered: "${traitText(st.traders[e.target], e.trait)}"` });
+        break;
+      case 'lent':
+        out.push({ tone: 'info', rival: t.id, text: `You lent ${t.name} ${e.value} coins. ${e.back} due back in week ${e.due}.` });
+        break;
+      case 'loanBack':
+        out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${t.name} paid back the loan: ${e.value} coins${e.value < e.owed ? ` (of ${e.owed}; that's all they had)` : ''}.` });
+        break;
+      case 'loanDefault':
+        out.push({ tone: 'bad', rival: t.id, sfx: 'shorted', big: true, text: `${t.name} never paid back your loan! ${e.value} coins gone.` });
+        break;
+      case 'loanGone':
+        out.push({ tone: 'warn', rival: t.id, text: `${t.name} packed up owing you ${e.value} coins.` });
+        break;
+      case 'partner':
+        out.push({ tone: 'good', rival: t.id, big: true, text: `${t.name} trusts you now: partners. Better deals and more visits from here on.` });
+        break;
+      case 'repDrop':
+        out.push({ tone: 'bad', sfx: 'caught', big: true, rep: e.band, text: `People are talking. Your name is now "${REP_WORDS[e.band]}": everyone will count closer and offer less.` });
+        break;
+      case 'newcomer':
+        out.push({ tone: 'warn', rival: t.id, big: true, text: `A newcomer takes the empty stall: ${t.name}. ${t.intro || ''}` });
+        break;
+      case 'audit':
+        out.push({ tone: 'bad', big: true, text: `The guild audited every stall and took a tenth of everyone's cash.${e.paid ? ` You paid ${e.paid}.` : ''}${e.doubled ? ' Your name made them take double.' : ''}` });
+        break;
+      case 'crash':
+        out.push({ tone: 'bad', big: true, text: `Crash! ${GOODS[e.good].name} prices halved, and ${e.leader === 0 ? 'you hold the most' : `${st.traders[e.leader].name} held the most`}.` });
         break;
       case 'firesale':
         out.push({ tone: 'warn', text: `Fire sale! You were short, so ${Object.entries(e.sold).map(([g, q]) => goodName(g, q)).join(', ')} went for half price (${e.raised} coins).` });
         break;
       case 'rats':
-        out.push({ tone: 'bad', text: `Rats got into your Wheat: ${e.qty} sacks gone.` });
+        out.push({ tone: 'bad', text: `Rats got into your Wheat: ${plural(e.qty, 'sack')} gone.` });
         break;
       case 'bust':
-        out.push({ tone: 'warn', rival: t.id, sfx: 'sad', text: `${t.name} couldn't pay and packed up. ${t.name} was ${typeName(t)}.` });
+        out.push(
+          e.honest
+            ? { tone: 'bad', rival: t.id, sfx: 'sad', big: true, text: `${t.name} couldn't pay and packed up. ${t.name} was The Honest${e.partner ? ', your partner' : ''}: the one trader who never cheated anybody.` }
+            : { tone: 'warn', rival: t.id, sfx: 'sad', big: true, text: `${t.name} couldn't pay and packed up. ${t.name} was ${typeName(t)}.` },
+        );
         break;
       case 'loan':
         out.push({ tone: 'warn', text: `The Moneylender paid your fee. You owe ${e.owe} coins by week ${e.due}.` });
@@ -274,7 +332,7 @@ export function ledgerLines(st) {
         out.push({ tone: 'good', rival: t.id, sfx: 'thump', text: `${t.name} really is ${TYPES[e.type].name}! Your guess was right: +${e.reward} coins.` });
         break;
       case 'tagWrong':
-        out.push({ tone: 'warn', rival: t.id, text: `${t.name} doesn't act like ${TYPES[e.type].name}. A wrong guess costs ${e.cost || 0} coins; guess again in a few weeks.` });
+        out.push({ tone: 'warn', rival: t.id, text: `${t.name} doesn't act like ${TYPES[e.type].name}. A wrong guess costs ${e.cost || 0} coins.` });
         break;
       case 'youBust':
         out.push({ tone: 'bad', text: 'You couldn\'t pay the stall fee. Your stall is closed.' });

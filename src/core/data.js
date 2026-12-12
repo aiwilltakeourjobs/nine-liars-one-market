@@ -13,8 +13,9 @@ export const BAL = {
   fireSale: 0.5, // forced night sale pays half the price
   ease: 0.3, // prices ease back toward base by this share a week once an effect ends
   noise: 0.08, // weekly price wobble, +-8%
+  whisper: 0.35, // a wrong forecast's event still comes, at this share of its push
   clampLo: 0.3,
-  clampHi: 4,
+  clampHi: 2.6, // one event can't pay out more than this (round 4: was 4)
   cheatKeep: 0.6, // a cheat delivers 60% (rounded up), always at least 1 short
   // Catching a cheat. Chance = type.catch x trustCatch[their trust in you] x how
   // much is missing (short share / shortRef, clamped 0.75..1.3). Trusting
@@ -24,8 +25,10 @@ export const BAL = {
   // Caught: they still pay for what actually arrived, at this share. Costly, not ruinous.
   caughtPay: 0.5,
   // Counting a rival's goods before you answer: coins = max(inspectMin, fee x inspectK).
-  inspectK: 0.4,
-  inspectMin: 2,
+  // A gamble: a quick count finds a light sack or a switch most of the time, duds less often.
+  inspectK: 0.55,
+  inspectMin: 3,
+  inspectFind: { light: 0.9, swap: 0.9, water: 0.5 },
   // Exposed bluff: 'walk' = they back off and leave (your record shows it);
   // 'fix' = they hand over the full amount after all.
   exposeMode: 'fix',
@@ -45,7 +48,7 @@ export const BAL = {
   specialQty: 3,
   // Deals with the player: size in coins = (dealBase + dealK * fee) * 0.8..1.3,
   // so deals grow with the stall fee through the year.
-  genShift: -0.07, // added to every type's generosity (difficulty knob)
+  genShift: -0.02, // added to every type's generosity (difficulty knob)
   dealBase: 12,
   dealK: 3,
   // Rival-to-rival deals offscreen (a prisoner's dilemma per meeting), as
@@ -69,14 +72,16 @@ export const BAL = {
   trustFair: 1,
   // Loan from the Moneylender (rewarded ad): fee + this cushion, 20% interest, 8 weeks.
   loanCushion: 40,
-  loanRate: 0.2,
+  lenderRate: 0.2,
   loanWeeks: 8,
   // ---- Ways to cheat (round 3) ----
   // Watered down: you keep this share of the promise back and hand over duds
   // instead. Found out a week later (type.nose); caught = repay the duds x waterFine, trust -2.
-  waterKeep: 0.4,
-  waterSense: 0.8,
-  waterFine: 1.5,
+  waterKeep: 0.35,
+  waterSense: 0.32, // per week, for waterWeeks weeks: the duds can surface any week
+  waterWeeks: 3,
+  waterFine: 1.75,
+  waterHeat: 2.5,
   // Switcheroo: hand over the same count of a good worth at most swapMax of the promised one.
   swapMax: 0.75,
   // Pay you later: hand over nothing. Always noticed the next night (trust to -3);
@@ -85,14 +90,52 @@ export const BAL = {
   // Reputation ("heat", 0..heatMax): everyone counts closer (+heatCatch per point)
   // and offers less (-heatGen per point).
   heatMax: 10,
-  heatCheat: 0.4, // a cheat nobody caught still starts rumours
-  heatCaught: 2,
+  heatCheat: 0.5, // a cheat nobody caught still leaves a trace
+  heatLight: 0.3, // a light sack is small and quick: a smaller trace
+  heatCaught: 2.5,
   heatGossip: 1,
-  heatIou: 2,
-  heatFair: -0.25,
-  heatDecay: 0.3, // per week
+  heatIou: 2.5,
+  heatFair: -0.15,
+  heatDecay: 0.2, // per week: talk dies down slowly
   heatCatch: 0.07,
   heatGen: 0.015,
+  watchWeeks: 3, // caught: the whole lane counts you closer for this long
+  watchCatch: 1.25,
+  wiseK: 0.08, // each cheat on the same rival makes them sharper (max wiseMax)
+  wiseMax: 1.7,
+  leaderCatch: 1.15, // the leader (10%+ ahead) gets counted closer
+  // Rubber band: everyone pays a levy on worth above levyFree x their start worth.
+  levyFree: 1.8,
+  levyRate: 0.02,
+  // Mid-season shake-up at this share of a long level (26+ weeks).
+  shakeAt: 0.6,
+  // Things to spend coins on (cost = base + k x fee).
+  shop: {
+    forecast: [8, 2],
+    cart: [20, 2], // market allowance x cartMult and a better sell price, for the rest of the level
+    counter: [25, 3], // counting costs half and finds more
+    gossip: [4, 1], // a true thing about one rival
+    crier: [10, 2], // reputation - crierHeat, once every crierWeeks
+  },
+  cartMult: 1.5,
+  cartSpread: 0.05,
+  counterFind: 0.15,
+  crierHeat: 3,
+  crierWeeks: 4,
+  // Trust: a fair deal adds 1 every fairRun deals; warmth above 1 fades after fadeWeeks without a deal.
+  fairRun: 1,
+  fadeWeeks: 5,
+  // The Honest: more town trade, a partner after partnerDeals fair deals with you.
+  honestTown: 1.3,
+  partnerDeals: 3,
+  partnerGen: 0.08,
+  // One-off offers: a bulk order, a plea for a loan, a tip for sale.
+  bulkChance: 0.07,
+  loanChance: 0.6, // when a visitor is short of cash
+  loanRate: 0.25,
+  loanDue: 3,
+  tipChance: 0.05,
+  tipPrice: [2, 0.3],
   // Confronting a rival who cheated you.
   shameWeeks: 4, // spread the word: their town trade drops to shameTown for this long
   shameTown: 0.3,
@@ -224,14 +267,14 @@ export const EVENTS_L1 = ['rats', 'plague', 'boom', 'wedding', 'catch'];
 // shifty when they mean to cheat you; fidget = how often they look shifty anyway.
 export const TYPES = {
   honest: { name: 'The Honest', blurb: 'Always fair. Often goes broke to Sharks.', strat: 'fair', catch: 0.15, nose: 0.2, eye: 0.25, chase: 0.1, refund: 0.9, fav: 'light', tell: 0, fidget: 0.12, visit: 1, gen: 1.2, forgive: true },
-  shark: { name: 'The Shark', blurb: 'Always cheats. Loves a switcheroo.', strat: 'cheat', catch: 0.5, nose: 0.45, eye: 0.5, chase: 0.9, refund: 0.1, fav: 'swap', tell: 0.55, fidget: 0, visit: 1.3, gen: 1.22, pd: 1.25, extraRounds: 1 },
-  echo: { name: 'The Echo', blurb: 'Does whatever you did to them last time.', strat: 'echo', catch: 0.35, nose: 0.3, eye: 0.35, chase: 0.5, refund: 0.6, fav: 'light', tell: 0.3, fidget: 0.1, visit: 1, gen: 1.2, forgive: true, pd: 0.9 },
+  shark: { name: 'The Shark', blurb: 'Cheats almost every time. Loves a switcheroo.', strat: 'mostly', catch: 0.5, nose: 0.45, eye: 0.5, chase: 0.9, refund: 0.1, fav: 'swap', tell: 0.55, fidget: 0, visit: 1.3, gen: 1.22, pd: 1.25, extraRounds: 1 },
+  echo: { name: 'The Echo', blurb: 'Mirrors your last move: fair for fair, cheat for cheat. Forgives fast.', strat: 'echo', catch: 0.35, nose: 0.3, eye: 0.35, chase: 0.5, refund: 0.6, fav: 'light', tell: 0.3, fidget: 0.1, visit: 1, gen: 1.2, forgive: true, pd: 0.9 },
   stonewall: { name: 'The Stonewall', blurb: 'Fair until you cheat once. Then never again.', strat: 'grudge', catch: 0.6, nose: 0.35, eye: 0.6, chase: 0.85, refund: 0.2, fav: 'light', tell: 0.2, fidget: 0.05, visit: 1, gen: 1.2 },
   sniffer: { name: 'The Sniffer', blurb: 'Tests you early. Cheats you forever if you never hit back. Spots duds.', strat: 'sniffer', catch: 0.8, nose: 0.75, eye: 0.7, chase: 0.6, refund: 0.3, fav: 'water', tell: 0.2, fidget: 0.05, visit: 1, gen: 1.2 },
   softie: { name: 'The Softie', blurb: 'Only hits back after two cheats in a row.', strat: 'tf2t', catch: 0.3, nose: 0.2, eye: 0.3, chase: 0.15, refund: 0.8, fav: 'light', tell: 0.45, fidget: 0.15, visit: 1, gen: 1.2, forgive: true },
   dice: { name: 'The Dice', blurb: 'Fair or cheat: a coin flip every time.', strat: 'random', catch: 0.25, nose: 0.3, eye: 0.3, chase: 0.4, refund: 0.5, fav: 'iou', tell: 0.5, fidget: 0.25, visit: 1, gen: 1.25, forgive: true },
   whale: { name: 'The Whale', blurb: 'Fair, rarely visits, overpays big. Barely looks.', strat: 'fair', catch: 0.2, nose: 0.15, eye: 0.15, chase: 0.2, refund: 0.8, fav: 'light', tell: 0, fidget: 0.1, visit: 0.35, gen: 1.6, forgive: true },
-  hoarder: { name: 'The Hoarder', blurb: 'Copies you. Buys up goods before shortages. Knows good stock from bad.', strat: 'echo', catch: 0.5, nose: 0.7, eye: 0.55, chase: 0.5, refund: 0.4, fav: 'water', tell: 0.3, fidget: 0.1, visit: 1, gen: 1.15, hoards: true, forgive: true, pd: 0.8 },
+  hoarder: { name: 'The Hoarder', blurb: 'Corners goods before shortages. Hits back if you cheat. Spots duds.', strat: 'echo', catch: 0.5, nose: 0.7, eye: 0.55, chase: 0.5, refund: 0.4, fav: 'water', tell: 0.3, fidget: 0.1, visit: 1, gen: 1.15, hoards: true, forgive: true, pd: 0.8 },
   panic: { name: 'The Panic Seller', blurb: 'Fair. Dumps stock cheap on bad news. Sweats a lot.', strat: 'fair', catch: 0.3, nose: 0.2, eye: 0.3, chase: 0.3, refund: 0.7, fav: 'light', tell: 0, fidget: 0.35, visit: 1, gen: 1.15, panics: true, forgive: true },
   gossip: { name: 'The Gossip', blurb: 'Fair, and tells everyone when you cheat.', strat: 'fair', catch: 0.6, nose: 0.45, eye: 0.6, chase: 0.5, refund: 0.6, fav: 'light', tell: 0, fidget: 0.1, visit: 1, gen: 1.2, gossips: true, forgive: true },
 };
@@ -251,7 +294,7 @@ export const RIVAL_LOOKS = [
   { prop: 'apron', color: '#6a994e' },
   { prop: 'glasses', color: '#8e5bb5' },
   { prop: 'pipe', color: '#8d6e63' },
-  { prop: 'umbrella', color: '#3a86c8' },
+  { prop: 'umbrella', color: '#7a8b3a' }, // olive: blue and white are the player's
   { prop: 'sack', color: '#e07a2f' },
   { prop: 'bowtie', color: '#d6588f' },
 ];
@@ -269,7 +312,7 @@ export const NAME_POOLS = [
     { name: 'John', intro: 'Says little. Pays in exact change.' },
   ],
   [
-    { name: 'Joey', intro: 'Charming smile, shaky arithmetic.' },
+    { name: 'Joey', intro: 'Charming smile, shaky arithmetic.' }, // sitcom pool: at most one per market
     { name: 'Ross', intro: 'Corrects your sums whether you asked or not.' },
     { name: 'Rachel', intro: 'Has an eye for cloth and a nose for news.' },
     { name: 'Monica', intro: 'Counts every coin twice, then once more.' },
@@ -285,7 +328,18 @@ export const NAME_POOLS = [
     { name: 'Bronto', intro: 'Slow to start, impossible to rush.' },
     { name: 'Stego', intro: 'Thick-skinned. Insults bounce right off.' },
   ],
+  [
+    { name: 'Mabel', intro: 'Sells jam on the side and opinions for free.' },
+    { name: 'Otis', intro: 'Hums while counting. Never loses count.' },
+    { name: 'Hazel', intro: 'Up before the roosters, gone before the rain.' },
+    { name: 'Felix', intro: 'Lucky, and knows it.' },
+    { name: 'Nora', intro: 'Writes everything down in a tiny book.' },
+    { name: 'Gus', intro: 'Big laugh, bigger cart.' },
+    { name: 'Ivy', intro: 'Quiet voice, hard bargains.' },
+  ],
 ];
+/** Index of the sitcom-style pool in NAME_POOLS: at most one of these per market. */
+export const SITCOM_POOL = 1;
 
 export const PLAYER_LOOK = { name: 'You', prop: 'pencil', color: '#2f3e9e' };
 

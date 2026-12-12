@@ -45,6 +45,12 @@ export function runOne(level, seed, botName) {
       }
     }
   };
+  const mark = Math.floor((rules.weeks * 2) / 3);
+  let lead = null; // at 2/3 of the level: { id, margin } of whoever is richest
+  const topOf = () => {
+    const al = st.traders.filter((t) => !t.bankrupt).sort((a, b) => b.worth - a.worth);
+    return al.length ? { id: al[0].id, margin: al[1] ? al[0].worth / Math.max(1, al[1].worth) : 9 } : null;
+  };
   while (!st.result) {
     startWeek(st);
     if (st.result) break;
@@ -63,7 +69,9 @@ export function runOne(level, seed, botName) {
     if (st.pendingBust) playerBust(st);
     else if (bot.night && !st.result) bot.night(st);
     collect();
+    if (st.week === mark && !st.result) lead = topOf();
   }
+  const fin = topOf();
   const p = player(st);
   const rivalsAlive = st.traders.filter((t) => !t.isPlayer && !t.bankrupt);
   const topRival = [...rivalsAlive].sort((a, b) => b.worth - a.worth)[0] || null;
@@ -88,6 +96,9 @@ export function runOne(level, seed, botName) {
     rivalWorth: rivalsAlive.length ? Math.max(...rivalsAlive.map((t) => t.worth)) : 0,
     dealByType,
     stats: st.stats,
+    lead, // null when the level ended before 2/3
+    leadHeld: lead && fin ? lead.id === fin.id : null,
+    youLed: lead ? lead.id === 0 : null,
   };
 }
 
@@ -172,6 +183,19 @@ export function summarize(level, runs) {
   }
   out.methods = Object.fromEntries(Object.entries(ms).map(([m, v]) => [m, { perYear: v.n / runs.length, caught: v.n ? v.caught / v.n : 0, perUse: v.n ? v.extra / v.n : 0, perYearCoins: v.extra / runs.length }]));
   out.heat = mean(runs.map((r) => r.heat));
+  // The 2/3 mark: whoever leads then, how often do they finish on top? (long levels only)
+  const led = runs.filter((r) => r.lead);
+  out.leadN = led.length;
+  out.leaderLoses = led.length ? mean(led.map((r) => +!r.leadHeld)) : null;
+  const big = led.filter((r) => r.lead.margin >= 1.3);
+  out.bigLeaderLoses = big.length ? mean(big.map((r) => +!r.leadHeld)) : null;
+  out.bigLeadShare = led.length ? big.length / led.length : 0;
+  const you = led.filter((r) => r.youLed);
+  out.youLedLose = you.length ? mean(you.map((r) => +!r.win)) : null;
+  out.youLedShare = led.length ? you.length / led.length : 0;
+  // What share of cheats each method takes.
+  const tot = Object.values(ms).reduce((a, v) => a + v.n, 0);
+  out.methodShare = Object.fromEntries(Object.entries(ms).map(([m, v]) => [m, tot ? v.n / tot : 0]));
   out.confronts = mean(runs.map((r) => r.stats.confronts));
   out.refunds = mean(runs.map((r) => r.stats.refunds));
   return out;
@@ -193,6 +217,12 @@ function printLevel(level, byBot) {
       .filter(([, v]) => v.perYear > 0.05)
       .map(([m, v]) => `${m} ${v.perYear.toFixed(1)}/${pct(v.caught)}/${v.perUse >= 0 ? '+' : ''}${v.perUse.toFixed(1)}/${Math.round(v.perYearCoins)}`);
     console.log(`  ${b.padEnd(10)} ${parts.join('   ') || '-'}`);
+  }
+  if (byBot.smart) console.log(`smart's cheats by method: ${Object.entries(byBot.smart.methodShare).map(([m, v]) => `${m} ${pct(v)}`).join(' · ')}`);
+  for (const b of ['smart', 'smartHonest', 'fair']) {
+    const s = byBot[b];
+    if (!s || !s.leadN) continue;
+    console.log(`lead at 2/3 (${b} runs, n=${s.leadN}): leader loses ${pct(s.leaderLoses)}; leading by 30%+ (${pct(s.bigLeadShare)} of runs) loses ${s.bigLeaderLoses == null ? '-' : pct(s.bigLeaderLoses)}; you led ${pct(s.youLedShare)} and still lost ${s.youLedLose == null ? '-' : pct(s.youLedLose)}`);
   }
   if (byBot.coin) {
     console.log('risk shown -> caught (coin bot, by method and band):');

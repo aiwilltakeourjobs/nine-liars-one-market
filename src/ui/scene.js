@@ -58,7 +58,9 @@ export function createScene(svg) {
   const ground = el('rect', { class: 'ground' }, svg);
   const laneLine = el('path', { class: 'lane', fill: 'none' }, svg);
   const backLayer = el('g', { class: 'stalls back' }, svg);
+  // Walkers pass behind the counters, so name boards and CLOSED crates always stay readable.
   const frontLayer = el('g', { class: 'walkers' }, svg);
+  const counterLayer = el('g', { class: 'counters' }, svg);
   const youLayer = el('g', { class: 'you' }, svg);
   const weather = el('g', { class: 'weather' }, svg);
   const haze = el('rect', { class: 'haze', x: 0, y: 0, opacity: 0 }, svg);
@@ -98,16 +100,23 @@ export function createScene(svg) {
   function geometry() {
     const horizon = H * 0.46;
     const n = traders.filter((t) => !t.isPlayer).length || 1;
-    const twoRows = W / n < 92;
+    // Fuller markets get two rows, so every mood face stays big enough to read.
+    const twoRows = n >= 6 || W / n < 110;
     const perRow = twoRows ? Math.ceil(n / 2) : n;
     const margin = W * 0.04;
     const slotW = (W - margin * 2) / perRow;
     // Two rows: the rows sit a full stall apart so the back row's counters
     // (names and goods) stay visible above the front row's awnings.
     const stallH = Math.min(slotW * 0.95, H * (twoRows ? 0.15 : 0.24));
-    const rowY = twoRows ? [H * 0.53, H * 0.69] : [H * 0.64];
-    const youScale = Math.min(H * 0.29, W * 0.26) / 104;
-    return { horizon, twoRows, perRow, margin, slotW, stallH, rowY, youScale, youY: H * 0.985 };
+    const faceR = Math.max(12, stallH * 0.13); // mood faces: never under 24px across
+    // Two rows: the front row's awning (and its mood face) sits below the back row's counter.
+    const back = H * 0.47 + stallH * 0.3;
+    const rowY = twoRows ? [back, back + stallH + faceR + 3] : [H * 0.64];
+    const youY = H * 0.985;
+    // Your stall's awning stays below the lane, whatever the screen.
+    const room = youY - rowY[rowY.length - 1] - (twoRows ? 4 : faceR * 0.4);
+    const youScale = Math.max(0.3, Math.min(H * 0.29, W * 0.26, room / 0.95) / 104);
+    return { horizon, twoRows, perRow, margin, slotW, stallH, faceR, rowY, youScale, youY };
   }
 
   function layout(w, h) {
@@ -245,6 +254,7 @@ export function createScene(svg) {
 
   function rebuildStalls() {
     backLayer.textContent = '';
+    counterLayer.textContent = '';
     youLayer.textContent = '';
     const g = geometry();
     const rivals = traders.filter((t) => !t.isPlayer);
@@ -277,16 +287,23 @@ export function createScene(svg) {
       s.h = h;
       const grp = el('g', { transform: `translate(${f1(x)} ${f1(y)})`, class: 'stall', 'data-id': t.id }, backLayer);
       const back = el('g', {}, grp);
-      stallSvg(back, w, h, t.color, t.name, [], t.bankrupt && !s.leaving);
+      const closed = t.bankrupt && !s.leaving;
+      if (!closed) stallSvg(back, w, h, t.color, t.name, [], false);
       s.figSlot = el('g', {}, grp);
-      s.counter = el('g', { class: 'counter-g' }, grp);
-      if (!t.bankrupt || s.leaving) s.counter.innerHTML = counterSvg(w, h, t.name, Object.keys(t.stock).filter((k) => t.stock[k] > 0));
+      s.counter = el('g', { class: 'counter-g', transform: `translate(${f1(x)} ${f1(y)})` }, counterLayer);
+      if (closed) stallSvg(s.counter, w, h, t.color, t.name, [], true);
+      else s.counter.innerHTML = counterSvg(w, h, t.name, Object.keys(t.stock).filter((k) => t.stock[k] > 0));
       if (!t.bankrupt) {
         // Mood badge on the awning: how they feel about you, big enough to read on a phone.
-        const r = Math.max(10, h * 0.12);
+        const r = g.faceR; // same size in both rows
         const k = Math.max(0, Math.min(6, t.trust + 3));
         const mb = el('g', { class: 'moodb', transform: `translate(${f1(w * 0.3)} ${f1(-h + h * 0.11)}) scale(${f1(r / 10)})` }, grp);
         mb.innerHTML = `<circle r="10" fill="${MOOD_FILL[k]}" class="moodb-c"/><path d="M-3.5 -2.5h.5M3 -2.5h.5" class="moodb-f"/><path d="${MOOD_MOUTH[k]}" class="moodb-f" fill="none"/>`;
+        // Their record with you, beside the mood: a smiling cheat reads as friendly but crooked.
+        if ((t.history || []).slice(-4).some((x) => x.them === 'cheat')) {
+          const xb = el('g', { class: 'recb', transform: `translate(${f1(w * 0.3 - r * 2.1)} ${f1(-h + h * 0.11)}) scale(${f1(r / 10)})` }, grp);
+          xb.innerHTML = '<circle r="8.5" class="recb-c"/><path d="M-3.5 -3.5l7 7M3.5 -3.5l-7 7" class="recb-x"/>';
+        }
       }
       s.group = grp;
       s.x = x;
@@ -350,16 +367,29 @@ export function createScene(svg) {
   }
   let youStall = { x: 400, y: 380, w: 200, h: 100 };
 
+  /**
+   * Fixed spots each side of your stall, fully clear of it. Visitors are sized
+   * so their heads stay below the front row's counters and your awning.
+   */
   function visitorSpot(slot) {
     const g = geometry();
     const side = slot % 2 === 0 ? -1 : 1;
     const k = Math.floor(slot / 2);
-    // Two fixed spots each side of your stall; shrink the visitors if the sides are narrow.
-    const room = W / 2 - youStall.w / 2;
-    const scale = Math.min(g.youScale * 0.85, room / (104 * 0.82));
-    const step = 104 * scale * 0.4;
-    const x = W / 2 + side * (youStall.w / 2 + step * (0.55 + k));
-    return { x, y: g.youY - 2, scale };
+    const room = W / 2 - youStall.w / 2 - 6;
+    const fig = 104 * 0.42; // a figure's width at scale 1, arms in
+    const perSide = 2;
+    const base = g.youY - 2;
+    const lane = g.rowY[g.rowY.length - 1] + 4; // the front row's foot
+    const tall = Math.min(base - lane, youStall.h * 0.95) / 104;
+    const scale = Math.max(0.2, Math.min(g.youScale * 0.8, room / (fig * perSide * 1.15), tall));
+    const x = W / 2 + side * (youStall.w / 2 + 6 + fig * scale * (0.6 + k * 1.15));
+    return { x, y: base, scale };
+  }
+
+  /** Where a rival steps down to before crossing: the lane just below their row. */
+  function laneSpot(s) {
+    const g = geometry();
+    return { x: s.x, y: g.rowY[g.rowY.length - 1] + 6, scale: s.figScale };
   }
 
   // -------------------------------------------------------------------------
@@ -606,6 +636,7 @@ export function createScene(svg) {
     /** Phase and weather. look: sky key; moodName: 'good' | 'calm' | 'tense'. */
     setTime(nextPhase, look, moodName) {
       const changed = nextPhase !== phase || look !== skyLook || moodName !== mood;
+      if (nextPhase !== phase) bubbles.querySelectorAll('.bubble').forEach((b) => b.remove()); // yesterday's words don't linger
       phase = nextPhase;
       skyLook = SKIES[look] ? look : 'clear';
       mood = moodName;
@@ -648,7 +679,10 @@ export function createScene(svg) {
         visitorsAt.set(id, i);
         const to = () => visitorSpot(i);
         jobs.push(
-          new Promise((r) => setTimeout(r, i * 350)).then(() => (visitorsAt.has(id) ? walk(s, homeWorld(s), to, 1500) : false)).then((done) => {
+          new Promise((r) => setTimeout(r, i * 350))
+            .then(() => (visitorsAt.has(id) ? walk(s, homeWorld(s), laneSpot(s), 450) : false))
+            .then((ok) => (ok && visitorsAt.has(id) ? walk(s, laneSpot(s), to, 1100) : false))
+            .then((done) => {
             if (!done) return;
             s.fig.facing = to().x < W / 2 ? 1 : -1;
             s.fig.pose = { ...POSES.offer };
@@ -669,7 +703,7 @@ export function createScene(svg) {
         if (s.fig.el.parentNode !== frontLayer) continue; // never left home
         const from = { x: s.fig.x, y: s.fig.y, scale: s.fig.scale };
         jobs.push(
-          walk(s, from, () => homeWorld(s), 1300).then((done) => {
+          walk(s, from, () => laneSpot(s), 900).then((ok) => (ok ? walk(s, laneSpot(s), () => homeWorld(s), 450) : false)).then((done) => {
             if (!done) return;
             s.figSlot.appendChild(s.fig.el);
             s.fig.x = 0;
@@ -722,9 +756,9 @@ export function createScene(svg) {
       placeFigure(s.fig);
       await new Promise((r) => setTimeout(r, reduce ? 0 : 500));
       s.fig.carry = true;
-      if (s.counter) s.counter.innerHTML = '';
       const back = s.group.firstChild;
-      stallSvg(back, s.w, s.h, t?.color || '#888', t?.name || '', [], true);
+      back.innerHTML = '';
+      if (s.counter) stallSvg(s.counter, s.w, s.h, t?.color || '#888', t?.name || '', [], true);
       const from = { x: s.x, y: s.y - s.h * 0.2, scale: s.figScale };
       const to = { x: s.x < W / 2 ? -60 : W + 60, y: from.y + 8, scale: s.figScale };
       await walk(s, from, to, 2600, { carry: true });
@@ -755,12 +789,22 @@ export function createScene(svg) {
         x = s.x;
         y = s.y + f.y;
       }
-      y -= 120 * f.scale;
+      // Beside the head, on the side away from the mood badge (stalls) or the outside (visitors).
+      const headY = y - 92 * f.scale;
       const fs = Math.max(13, Math.min(20, H * 0.045));
       const w = text.length * fs * 0.5 + 16;
-      x = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, x));
-      y = Math.max(fs + 6, y);
-      g.innerHTML = `<path class="bubble-bg" d="M${f1(x - w / 2)} ${f1(y - fs - 4)}h${f1(w)}v${f1(fs + 12)}h${f1(-w / 2 + 6)}l-6 8l-2 -8h${f1(-w / 2 + 2)}z"/><text x="${f1(x)}" y="${f1(y + 2)}" font-size="${f1(fs)}">${text}</text>`;
+      const atHome = id !== 0 && !visitorsAt.has(id);
+      const side = id === 0 ? -1 : atHome ? -1 : x < W / 2 ? -1 : 1;
+      const gap = 22 * f.scale + 8;
+      let bx = x + side * (gap + w / 2);
+      if (bx - w / 2 < 4 || bx + w / 2 > W - 4) bx = x - side * (gap + w / 2); // no room: the other side
+      bx = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, bx));
+      const by = Math.max(fs + 6, Math.min(H - 8, headY));
+      const tipX = bx - side * (w / 2); // the tail points back at the head
+      const top = by - fs - 4;
+      const bot = by + 8;
+      const tail = side < 0 ? `M${f1(tipX)} ${f1(by - 6)}l9 3l-9 3` : `M${f1(tipX)} ${f1(by - 6)}l-9 3l9 3`;
+      g.innerHTML = `<path class="bubble-bg" d="M${f1(bx - w / 2)} ${f1(top)}h${f1(w)}v${f1(bot - top)}h${f1(-w)}z${tail}"/><text x="${f1(bx)}" y="${f1(by + 2)}" font-size="${f1(fs)}">${text}</text>`;
       setTimeout(() => g.remove(), ms);
     },
     clearBubbles() {

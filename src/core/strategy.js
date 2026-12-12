@@ -10,7 +10,7 @@ export function newMemory() {
 }
 
 /**
- * @param {string} strat  'fair' | 'cheat' | 'echo' | 'grudge' | 'sniffer' | 'tf2t' | 'random'
+ * @param {string} strat  'fair' | 'cheat' | 'mostly' | 'echo' | 'grudge' | 'sniffer' | 'tf2t' | 'random'
  * @param {object} mem    the holder's memory of this partner
  * @param {() => number} roll  rng in [0, 1)
  * @returns {'fair' | 'cheat'}
@@ -29,6 +29,9 @@ export function decide(strat, mem, roll) {
       return mem.consec >= 2 ? 'cheat' : 'fair';
     case 'random':
       return roll() < 0.5 ? 'cheat' : 'fair';
+    case 'mostly':
+      // Cheats most of the time, so a shifty face isn't proof.
+      return roll() < 0.8 ? 'cheat' : 'fair';
     case 'sniffer':
       // Test: fair, cheat, fair. Then: hit back ever? play Echo. Never? exploit.
       if (mem.sniff < 3) return ['fair', 'cheat', 'fair'][mem.sniff];
