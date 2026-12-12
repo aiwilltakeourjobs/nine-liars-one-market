@@ -22,7 +22,7 @@ let st = null; // the live game (engine state)
 let demo = null; // a pretend market behind the title screen
 let prog = { v: 1, level: 1, unlocked: 1, wins: {}, best: {}, hints: {}, sound: true };
 let siteMuted = false;
-const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false, modal: null, tagging: null, callMsg: null, sawMarket: false };
+const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false, modal: null, tagging: null, callMsg: null, sawMarket: false, cheatPick: null };
 
 const audio = createAudio();
 let scene = null;
@@ -87,11 +87,11 @@ function saveProg() {
   cg.save('progress', prog);
 }
 function saveGame() {
-  if (st && !st.result) cg.save('save', { v: 2, state: st });
+  if (st && !st.result) cg.save('save', { v: 3, state: st });
 }
 function loadGame() {
   const s = cg.load('save', null);
-  if (!s || s.v !== 2 || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
+  if (!s || s.v !== 3 || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
   if (s.state.result || s.state.phase === 'setup') return null;
   return s;
 }
@@ -294,6 +294,8 @@ async function toDay() {
   syncScene();
   renderAll();
   await scene.visit(st.offers.map((o) => o.rival));
+  // Tells: a shifty look as they arrive (some types mean it, some just fidget).
+  st.offers.filter((o) => o.tell).forEach((o, i) => setTimeout(() => scene.say(o.rival, '👀', 2400), 300 + i * 500));
 }
 
 function toNight() {
@@ -321,13 +323,20 @@ function finishNight() {
   const best = order.find((s) => lines.some((l) => l.sfx === s));
   if (best) audio.sfx(best);
   const busts = st.ledger.filter((e) => e.kind === 'bust');
-  const caught = st.ledger.find((e) => e.kind === 'deal' && e.caught);
-  const shorted = st.ledger.find((e) => e.kind === 'deal' && !e.caught && e.plan === 'cheat' && e.short > 0);
+  const caught = st.ledger.find((e) => (e.kind === 'deal' && e.caught) || e.kind === 'waterCaught' || (e.kind === 'iou' && e.collected));
+  const shorted = st.ledger.find((e) => (e.kind === 'deal' && !e.caught && e.short > 0) || e.kind === 'theyWatered' || e.kind === 'creditDefault');
   if (caught) {
     scene.say(caught.rival, 'Caught you!', 2200);
   } else if (shorted) {
     scene.say(shorted.rival, 'Heh.', 1600);
   }
+  // Cheats between rivals you saw tonight: the cheat grins, the victim (maybe) yells.
+  st.ledger
+    .filter((e) => e.kind === 'witness')
+    .forEach((e, i) => {
+      setTimeout(() => scene.say(e.rival, e.caught ? 'Oops…' : 'Heh heh', 1500), 2400 + i * 1600);
+      if (e.caught) setTimeout(() => scene.say(e.victim, 'Hey! Cheat!', 1500), 3000 + i * 1600);
+    });
   if (caught && !busts.length && !E.player(st).bankrupt) {
     banner('Caught!', 2200);
   } else if (busts.length) {
@@ -517,12 +526,32 @@ function onClick(e) {
       saveProg();
       renderPage();
       break;
+    case 'cheat-open':
+      ui.cheatPick = ui.cheatPick === id ? null : id;
+      renderPage();
+      // Bring the ways to cheat into view (short screens open them below the fold).
+      $('page').querySelector(`[data-offer="${id}"] .act`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      break;
+    case 'confront': {
+      const g = E.confront(st, Number(el.dataset.g), el.dataset.how);
+      if (g) {
+        const t = st.traders[g.rival];
+        if (g.done === 'refund') scene.say(t.id, g.result ? 'Fine. Here.' : 'Never!', 1800);
+        else if (g.done === 'shame') scene.say(t.id, 'Lies!', 1600);
+        else scene.say(t.id, 'Hmph.', 1400);
+        audio.sfx(g.done === 'refund' && g.result ? 'coin' : 'thump');
+        saveGame();
+        renderAll();
+      }
+      break;
+    }
     case 'answer': {
       const o = st.offers.find((x) => x.id === id);
       const how = el.dataset.how;
-      if (o && E.answer(st, id, how)) {
+      if (o && E.answer(st, id, how, el.dataset.method || 'light')) {
+        ui.cheatPick = null;
         scene.react(o.rival, how);
-        if (how !== 'no') scene.handoff(o.rival, o.want.good, o.sent, o.want.qty);
+        if (how !== 'no' && o.sent > 0) scene.handoff(o.rival, o.sentGood || o.want.good, o.sent, o.method === 'light' ? o.want.qty : o.sent);
         audio.sfx(how === 'no' ? 'tap' : 'thump');
         if (how !== 'no') ui.hints.offer = ui.hints.offer === 'show' ? 'seen' : ui.hints.offer;
         if (how !== 'no' && !prog.hints.offer) {

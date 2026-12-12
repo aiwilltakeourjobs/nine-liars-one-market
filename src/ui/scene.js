@@ -185,8 +185,9 @@ export function createScene(svg) {
       s.push(`<path class="boarded" d="M${f1(-w / 2)} ${f1(top)}h${f1(w)}v${f1(-top)}h${f1(-w)}z" />`);
       s.push(`<path class="ink thin" d="M${f1(-w / 2)} ${f1(top)}h${f1(w)}v${f1(-top)}h${f1(-w)}zM${f1(-w / 2 + 2)} ${f1(top + 3)}L${f1(w / 2 - 2)} -3M${f1(w / 2 - 2)} ${f1(top + 3)}L${f1(-w / 2 + 2)} -3" />`);
       const fs = Math.max(11, h * 0.15);
-      s.push(`<rect class="boarded-label" x="${f1(-w * 0.26)}" y="${f1(-h * 0.14 - fs * 0.95)}" width="${f1(w * 0.52)}" height="${f1(fs * 1.25)}" rx="2" />`);
-      s.push(`<text class="stall-name" x="0" y="${f1(-h * 0.14)}" font-size="${f1(fs)}">${name}</text>`);
+      const lw = Math.min(w * 0.86, Math.max(w * 0.4, name.length * fs * 0.5 + 8));
+      s.push(`<rect class="boarded-label" x="${f1(-lw / 2)}" y="${f1(-h * 0.14 - fs * 0.95)}" width="${f1(lw)}" height="${f1(fs * 1.25)}" rx="2" />`);
+      s.push(signText(name, 0, -h * 0.14, fs, lw - 6));
       s.push(`<text class="stall-name gone" x="0" y="${f1(top - h * 0.05)}" font-size="${f1(Math.max(10, h * 0.12))}">CLOSED</text>`);
       g.innerHTML = s.join('');
       return;
@@ -221,12 +222,19 @@ export function createScene(svg) {
     void goods;
   }
 
+  /** A stall sign that always fits: long names are squeezed a little, never cut. */
+  function signText(name, x, y, fs, room, cls = 'stall-name') {
+    const est = name.length * fs * 0.48;
+    const fit = est > room ? ` textLength="${f1(room)}" lengthAdjust="spacingAndGlyphs"` : '';
+    return `<text class="${cls}" x="${f1(x)}" y="${f1(y)}" font-size="${f1(fs)}"${fit}>${name}</text>`;
+  }
+
   function counterSvg(w, h, name, goods) {
     const s = [];
     s.push(`<path class="counter" d="M${f1(-w / 2)} ${f1(-h * 0.45)}h${f1(w)}v${f1(h * 0.45)}h${f1(-w)}z" />`);
     s.push(`<path class="ink" fill="none" d="M${f1(-w / 2 - 1)} ${f1(-h * 0.45)}l${f1(w + 2)} 1M${f1(-w / 2)} ${f1(-h * 0.45)}v${f1(h * 0.45)}M${f1(w / 2)} ${f1(-h * 0.44)}v${f1(h * 0.44)}M${f1(-w / 2 - 2)} 0h${f1(w + 4)}" />`);
     const fs = Math.max(11, h * 0.16);
-    s.push(`<text class="stall-name" x="0" y="${f1(-h * 0.14)}" font-size="${f1(fs)}">${name}</text>`);
+    s.push(signText(name, 0, -h * 0.14, fs, w * 0.86));
     const icons = goods.slice(0, 3);
     icons.forEach((g, i) => {
       const x = -w * 0.28 + (i * w * 0.56) / Math.max(1, icons.length - 1 || 1);

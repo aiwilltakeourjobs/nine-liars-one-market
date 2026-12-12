@@ -9,7 +9,7 @@
 //
 // Every bot plays the same seeds, so differences between bots are paired.
 
-import { newGame, startWeek, openDay, endDay, playerBust, player, priceOf, rulesOf, riskEstimate, riskBand, offerValue, COINS } from '../src/core/engine.js';
+import { newGame, startWeek, openDay, endDay, playerBust, player, priceOf, rulesOf, riskBand, COINS } from '../src/core/engine.js';
 import { pathToFileURL } from 'node:url';
 import { TYPES } from '../src/core/data.js';
 import { BOTS } from './sim/bots.mjs';
@@ -23,7 +23,9 @@ const args = Object.fromEntries(
 
 const N = Number(args.n || 2000);
 const LEVELS = args.level ? String(args.level).split(',').map(Number) : [1, 2, 3, 5, 10];
-const BOT_NAMES = args.bots ? String(args.bots).split(',') : ['smart', 'smartHonest', 'smartNoInspect', 'smartNoMarket', 'greedy', 'market', 'fair', 'cheat', 'tft', 'careless', 'coin'];
+const BOT_NAMES = args.bots
+  ? String(args.bots).split(',')
+  : ['smart', 'smartHonest', 'smartNoInspect', 'smartNoMarket', 'smartMeek', 'greedy', 'onlyLight', 'onlyWater', 'onlySwap', 'onlyIou', 'market', 'fair', 'cheat', 'careless', 'coin'];
 
 /** Play one run. Returns a record of what happened. */
 export function runOne(level, seed, botName) {
@@ -32,24 +34,23 @@ export function runOne(level, seed, botName) {
   const rules = rulesOf(st);
   const dealByType = {}; // net coins you made from deals with each hidden type
   const busts = []; // week of each rival bankruptcy
-  const bands = []; // { band, how, caught, gain } per answered offer (immediate result, in units of what you promised)
+  const cal = []; // { method, risk, caught } for every cheat whose outcome is known
+  const seenIds = new Set();
+  const collect = () => {
+    for (const t of st.traders) {
+      for (const h of t.history) {
+        if (h.you !== 'cheat' || h.pending || h.risk == null || seenIds.has(h.id)) continue;
+        seenIds.add(h.id);
+        cal.push({ method: h.method || 'light', risk: h.risk, caught: !!h.caught });
+      }
+    }
+  };
   while (!st.result) {
     startWeek(st);
     if (st.result) break;
     openDay(st);
     bot(st);
-    const answered = st.offers
-      .filter((o) => o.answer === 'fair' || o.answer === 'cheat')
-      .map((o) => ({ band: riskBand(riskEstimate(st, st.traders[o.rival], o)), how: o.answer, pay: Math.max(1, offerValue(st, o).pay) }));
     endDay(st);
-    const deals = st.ledger.filter((e) => e.kind === 'deal');
-    deals.forEach((e, i) => {
-      const a = answered[i];
-      if (!a) return;
-      const got = e.got * (e.give.good === COINS ? 1 : priceOf(st, e.give.good));
-      const paid = e.sent * (e.want.good === COINS ? 1 : priceOf(st, e.want.good));
-      bands.push({ band: a.band, how: a.how, caught: e.caught, gain: (got - paid) / a.pay });
-    });
     for (const e of st.ledger) {
       if (e.kind === 'deal') {
         const t = st.traders[e.rival];
@@ -60,6 +61,8 @@ export function runOne(level, seed, botName) {
       if (e.kind === 'bust') busts.push(st.week);
     }
     if (st.pendingBust) playerBust(st);
+    else if (bot.night && !st.result) bot.night(st);
+    collect();
   }
   const p = player(st);
   const rivalsAlive = st.traders.filter((t) => !t.isPlayer && !t.bankrupt);
@@ -69,7 +72,8 @@ export function runOne(level, seed, botName) {
     top2: !p.bankrupt && st.result.place <= 2,
     dealGain: st.stats.dealGain,
     gross,
-    bands,
+    cal,
+    heat: st.heat,
     win: st.result.win,
     bust: p.bankrupt,
     bustWeek: p.bankrupt ? p.outWeek : 0,
@@ -144,39 +148,63 @@ export function summarize(level, runs) {
   out.cheatRate = mean(runs.map((r) => (r.stats.cheats + r.stats.fair ? r.stats.cheats / (r.stats.cheats + r.stats.fair) : 0)));
   out.inspected = mean(runs.map((r) => r.stats.inspected));
   out.exposed = mean(runs.map((r) => r.stats.exposed));
-  // Risk bands: what cheating vs fair really did, by the band the button showed.
-  const bandOut = {};
+  // Risk shown vs what happened, by method and band.
+  const calOut = {};
   for (const r of runs) {
-    for (const b of r.bands) {
-      const k = `${b.band}:${b.how}`;
-      (bandOut[k] ||= { n: 0, caught: 0, gain: 0 });
-      bandOut[k].n++;
-      bandOut[k].caught += +b.caught;
-      bandOut[k].gain += b.gain;
+    for (const c of r.cal) {
+      const k = `${c.method}:${riskBand(c.risk)}`;
+      (calOut[k] ||= { n: 0, caught: 0, shown: 0 });
+      calOut[k].n++;
+      calOut[k].caught += +c.caught;
+      calOut[k].shown += c.risk;
     }
   }
-  out.bands = Object.fromEntries(Object.entries(bandOut).map(([k, v]) => [k, { n: v.n, caught: v.caught / v.n, gain: v.gain / v.n }]));
+  out.cal = Object.fromEntries(Object.entries(calOut).map(([k, v]) => [k, { n: v.n, caught: v.caught / v.n, shown: v.shown / v.n }]));
+  // Each method: uses per year, how often caught, coins it made over dealing fair (after fines).
+  const ms = {};
+  for (const r of runs) {
+    for (const [m, v] of Object.entries(r.stats.m)) {
+      (ms[m] ||= { n: 0, caught: 0, extra: 0 });
+      ms[m].n += v.n;
+      ms[m].caught += v.caught;
+      ms[m].extra += v.extra;
+    }
+  }
+  out.methods = Object.fromEntries(Object.entries(ms).map(([m, v]) => [m, { perYear: v.n / runs.length, caught: v.n ? v.caught / v.n : 0, perUse: v.n ? v.extra / v.n : 0, perYearCoins: v.extra / runs.length }]));
+  out.heat = mean(runs.map((r) => r.heat));
+  out.confronts = mean(runs.map((r) => r.stats.confronts));
+  out.refunds = mean(runs.map((r) => r.stats.refunds));
   return out;
 }
 
 function printLevel(level, byBot) {
   const first = Object.values(byBot)[0];
   console.log(`\n=== Level ${level} (${first.n} runs per bot, ${first.level}) ===`);
-  console.log('bot             win  top2   bust  medBustWk  meanWorth  place  earlyWin  dealShare  cheat%  caught%  insp');
+  console.log('bot             win  top2   bust  medBustWk  meanWorth  place  earlyWin  dealShare  cheat%  caught%  insp  heat');
   for (const [b, s] of Object.entries(byBot)) {
     console.log(
-      `${b.padEnd(15)} ${pct(s.win).padStart(4)} ${pct(s.top2).padStart(5)}  ${pct(s.bust).padStart(5)}  ${String(s.medianBustWeek || '-').padStart(9)}  ${String(Math.round(s.worth)).padStart(9)}  ${s.place.toFixed(2).padStart(5)}  ${pct(s.earlyWin).padStart(8)}  ${pct(s.dealShare).padStart(9)}  ${pct(s.cheatRate).padStart(6)}  ${pct(s.cheatsCaught).padStart(7)}  ${s.inspected.toFixed(1).padStart(4)}`,
+      `${b.padEnd(15)} ${pct(s.win).padStart(4)} ${pct(s.top2).padStart(5)}  ${pct(s.bust).padStart(5)}  ${String(s.medianBustWeek || '-').padStart(9)}  ${String(Math.round(s.worth)).padStart(9)}  ${s.place.toFixed(2).padStart(5)}  ${pct(s.earlyWin).padStart(8)}  ${pct(s.dealShare).padStart(9)}  ${pct(s.cheatRate).padStart(6)}  ${pct(s.cheatsCaught).padStart(7)}  ${s.inspected.toFixed(1).padStart(4)}  ${s.heat.toFixed(1).padStart(4)}`,
     );
   }
+  console.log('cheat methods (uses per year / caught / coins over fair per use, after fines / coins per year):');
+  for (const b of ['smart', 'greedy', 'cheat', 'onlyLight', 'onlyWater', 'onlySwap', 'onlyIou']) {
+    if (!byBot[b]) continue;
+    const parts = Object.entries(byBot[b].methods)
+      .filter(([, v]) => v.perYear > 0.05)
+      .map(([m, v]) => `${m} ${v.perYear.toFixed(1)}/${pct(v.caught)}/${v.perUse >= 0 ? '+' : ''}${v.perUse.toFixed(1)}/${Math.round(v.perYearCoins)}`);
+    console.log(`  ${b.padEnd(10)} ${parts.join('   ') || '-'}`);
+  }
   if (byBot.coin) {
-    console.log('risk band shown -> what happened (coin bot; gain per coin promised, this deal only):');
-    for (const band of ['low', 'medium', 'high']) {
-      const c = byBot.coin.bands[`${band}:cheat`];
-      const f = byBot.coin.bands[`${band}:fair`];
-      if (!c && !f) continue;
-      console.log(`  ${band.padEnd(6)} cheat: caught ${c ? pct(c.caught) : '-'} gain ${c ? c.gain.toFixed(2) : '-'} (n=${c ? c.n : 0})   fair: gain ${f ? f.gain.toFixed(2) : '-'} (n=${f ? f.n : 0})`);
+    console.log('risk shown -> caught (coin bot, by method and band):');
+    for (const m of ['light', 'water', 'swap', 'iou']) {
+      const row = ['low', 'medium', 'high']
+        .map((band) => byBot.coin.cal[`${m}:${band}`])
+        .map((c, i) => (c ? `${['low', 'med', 'high'][i]} ${pct(c.shown)}->${pct(c.caught)} (n=${c.n})` : ''))
+        .filter(Boolean);
+      if (row.length) console.log(`  ${m.padEnd(6)} ${row.join('   ')}`);
     }
   }
+  if (byBot.smart) console.log(`smart confronts ${byBot.smart.confronts.toFixed(1)} a year, ${byBot.smart.refunds.toFixed(1)} refunds`);
   const ref = byBot.smart || first;
   console.log(`richest rival at the end (smart runs): ${Math.round(ref.topRivalWorth)} coins`);
   console.log(`rival bankruptcies per season (smart runs): ${ref.bustsPerSeason.map((x) => x.toFixed(2)).join(' / ')}; survivors at the end: ${ref.survivors.toFixed(2)}`);

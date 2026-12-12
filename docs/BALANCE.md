@@ -10,6 +10,102 @@ node tools/sweep.mjs --configs 150 --n 120      # random search over the tuning 
 
 Runs use fixed seeds, and every bot plays the same seeds, so bot-to-bot differences are paired. Numbers below: **2000 runs per bot per level** (2026-12-12).
 
+## Round 3: cheating is the heart of the game
+
+What the user asked for: "make it more focused on cheating". The changes:
+
+- **Four ways to cheat**, one more per level:
+  - level 1: **Light sack**
+  - level 2: **Watered down**
+  - level 3: **Switcheroo**
+  - level 4: **Pay you later**
+- **Rivals cheat you the same ways.**
+- **Tells and reading the record:** shifty looks, plus a "they might cheat you" estimate.
+- **Confronting** a rival who cheated you: demand it back, spread the word, or cut them off.
+- **A reputation stat.**
+- **Cheats between rivals that you witness**, shown in the night report.
+- **Wrong type guesses now cost coins.**
+
+The rules are in DESIGN.md §3.
+
+New targets:
+- The best strategy cheats selectively, with clearly better returns than never cheating.
+- Always-cheat loses to selective cheating, because reputation collapses.
+- Never-cheat is viable but weaker.
+- A smart player's profit comes mostly from rival deals and cheating, not the market.
+
+Numbers from `node tools/balance.mjs`, **2000 runs per bot per level** (2026-12-13). Generosity was tuned to `genShift −0.07` (it was −0.04) to keep a good player near 50–60% wins.
+
+### Bots added or changed
+
+| Bot | Plays |
+| --- | --- |
+| `smart` | Weighs every allowed method by expected value: coins kept × (1 − risk shown), minus coins lost × risk, minus a reputation cost (0.6 × fee per point of reputation it expects to add; more for pay-you-later, which burns the relationship). Cheats when the best method beats fair by 2% of the deal and its risk is under 55%. Lies low at reputation 5+. Counts goods when "they might cheat you" × the likely loss is worth the fee. Confronts every cheater at night. |
+| `smartHonest` | `smart`, never cheats (a clean run). |
+| `smartMeek` | `smart`, never confronts. |
+| `greedy` | Cheats at up to 60% risk and ignores reputation (a reckless liar). |
+| `onlyLight`, `onlyWater`, `onlySwap`, `onlyIou` | `smart` allowed a single method, to see what each is worth on its own. |
+| `cheat` | Cheats everything, with whichever method keeps the most. |
+| `coin` | Fair, or any method, at random: checks that the shown risk is honest. |
+
+### Results
+
+| Level | smart win / top-2 | smartHonest win / top-2 | greedy win | cheat win | market win | smart deal share | smart cheat rate | smart reputation (end) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 52% / 86% | 20% / 71% | 52% | 1% | 8% | 51% | 33% | 1.7 Clean |
+| 2 | 58% / 76% | 27% / 44% | 46% | 0% | 15% | 53% | 30% | 1.5 Clean |
+| 3 | 63% / 75% | 20% / 28% | 26% | 0% | 2% | 58% | 33% | 1.3 Clean |
+| 5 | 55% / 63% | 20% / 22% | 21% | 0% | 2% | 61% | 30% | 1.4 Clean |
+| 10 | 61% / 66% | 28% / 29% | 30% | 0% | 8% | 57% | 28% | 0.7 Spotless |
+
+- **Selective cheating wins.** `smart` beats `smartHonest` by 31–43 points at every level.
+- **Always-cheat collapses:** 0–1% wins, ending at reputation 8–10 (Notorious).
+- **Reckless lying works in short games, then fails.** `greedy` ties `smart` in 13-week level 1 (52%). It collapses once its reputation catches up over a long year: 26% in level 3, 21% in level 5.
+- **A clean run is viable but harder.** It wins 20–28% of the time (top-2 71% in level 1). The clean player relies on counting goods and confronting.
+- **The market is a support tool.** Market-only wins 2–15%; `smartNoMarket` wins 27–36%.
+- **Where the money comes from:** `smart` makes 51–61% of its profit before fees from rival deals, cheating included.
+
+**Each method on its own** (smart's own picks; coins over dealing fair per use, after any later fines):
+
+| Method | From level | Smart uses / year (L5) | Caught | Coins per use | `only<Method>` win (L3 / L5 / L10) |
+| --- | --- | --- | --- | --- | --- |
+| Light sack | 1 | 1.7 (6.4 in L1) | 18–22% | +9 to +13 | 37% / 31% / 39% |
+| Watered down | 2 | 11.4 | 16–17% | +13 to +16 | 55% / 47% / 55% |
+| Switcheroo | 3 | 5.7 | 22–24% | +25 to +27 | 52% / 43% / 49% |
+| Pay you later | 4 | 0.2–0.5 | 20–24% | +34 to +47 | – / 27% / 31% |
+
+- **Watered down is the workhorse.** It's quiet: found a week later, if at all, and a counting rival can't catch it on the night.
+- **Switcheroo pays the most per use**, but sharp-eyed types spot it.
+- **Pay you later is the rare big score.** It's always noticed and burns the relationship, so the smart bot saves it for rare spots. `greedy` overuses it (7–9 a year) and goes bust.
+- **Light sack is the level 1 lesson.** It's the weakest method once the others unlock.
+
+**Is the risk shown honest?** For every method, what actually happened (coin bot, levels 3–10):
+
+| Method | Low: shown → caught | Medium | High |
+| --- | --- | --- | --- |
+| Light sack | 19–20% → 22–23% | 36–37% → 38–39% | 65–69% → 64–67% |
+| Watered down | 17–19% → 19–21% | 34% → 35–37% | 62–70% → 63–72% |
+| Switcheroo | 21% → 21–25% | 37–39% → 39–41% | 65–70% → 65–70% |
+| Pay you later (they collect) | 20% → 25–26% | 39% → 42–44% | 71–72% → 70–72% |
+
+### Tuning in round 3
+
+- `genShift −0.04 → −0.07`. The new methods add value for a good player; this keeps them near 55–60% wins.
+- Reputation: a cheat nobody caught adds 0.4; a caught one adds 2 (+1 if the rival is a Gossip). A fair deal takes 0.25 off, and talk fades by 0.3 a week. Each point makes everyone 7% more likely to catch you and 1.5% less generous.
+- Watered down keeps 40% back. It's found a week later at 0.8 × the rival's nose; caught means repaying the duds × 1.5 and trust −2.
+- Switcheroo hands over a good worth at most 75% of the promised one.
+- Pay you later is always noticed (trust to −3, +2 reputation). The rival collects 1.5 × the value at their chase rate.
+- Credit offers in level 4+: a rival may pay coins next week for +15%.
+
+### Known gaps (round 3)
+
+- **Confronting matters little to the result:** `smartMeek` is within 1–2 points of `smart`. Refunds rarely succeed (0.2–0.3 a year), because the types that cheat are the ones who don't pay back. It works as drama and control (cut-offs stop repeat cheats), not as a money-maker.
+- **A clean run is hard from level 3 on:** 20–28% wins, with 45–71% bankrupt. That's viable, but the honest player has to count goods well.
+- **Early wins in hard levels remain:** 36% of smart's level 5 runs and 50% of level 10 runs end early, when the Summer squeeze takes out most rivals.
+- **Pay you later is niche** for a careful player (under 1 a year). It's there for the bold.
+
+---
+
 ## Round 2 (after tester round 1): liars have to pay
 
 Testers said cheating never paid and the best play was "read the forecast, trade the Market". Round 2 changes the rules (DESIGN.md §3) and adds two targets:
