@@ -25,7 +25,7 @@ const N = Number(args.n || 2000);
 const LEVELS = args.level ? String(args.level).split(',').map(Number) : [1, 2, 3, 5, 10];
 const BOT_NAMES = args.bots
   ? String(args.bots).split(',')
-  : ['smart', 'smartShop', 'smartHonest', 'smartNoInspect', 'smartNoMarket', 'smartMeek', 'greedy', 'onlyLight', 'onlyWater', 'onlySwap', 'onlyIou', 'market', 'fair', 'cheat', 'careless', 'coin'];
+  : ['smart', 'smartShop', 'smartHonest', 'smartNoInspect', 'smartNoMarket', 'smartMeek', 'greedy', 'onlyLight', 'onlyWater', 'onlySwap', 'onlyIou', 'waterWarm', 'market', 'fair', 'cheat', 'careless', 'coin'];
 
 /** Play one run. Returns a record of what happened. */
 export function runOne(level, seed, botName) {

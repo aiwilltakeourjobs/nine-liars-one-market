@@ -10,7 +10,7 @@ import * as E from './core/engine.js';
 import { levelRules, BEATS, TYPES } from './core/data.js';
 import { createScene } from './ui/scene.js';
 import * as Desk from './ui/desk.js';
-import { ledgerLines, dateLine, headline, weekShort, traitText } from './ui/text.js';
+import { ledgerLines, dateLine, headline, weekShort, traitText, REP_WORDS } from './ui/text.js';
 import { createAudio } from './audio.js';
 import { SPEAKER_ON, SPEAKER_OFF } from './ui/icons.js';
 
@@ -182,7 +182,7 @@ function enterGame() {
   $('app').classList.remove('booting', 'menu');
   relayout();
   scene.podium(false); // last level's rosette doesn't follow you
-  scene.setTraders(st.traders);
+  scene.setTraders(st.traders, marksOf(st));
   cg.gameplayStart();
   cg.setContext({ level: st.level, week: st.week });
 }
@@ -212,9 +212,15 @@ function showResult() {
     cg.happytime();
     audio.sfx('fanfare');
     scene.cheer(true);
-    scene.podium(true);
+    scene.podium(1);
+  } else if (top2) {
+    // Second place unlocks the next level: that deserves a party too.
+    cg.happytime();
+    audio.sfx('second');
+    scene.cheer(true);
+    scene.podium(2);
   } else {
-    audio.sfx(top2 ? 'thump' : 'lose');
+    audio.sfx('lose');
   }
   // A bust never counts as a top-2 finish (no unlock, no head start).
   prog.best[lvl] = Math.min(prog.best[lvl] || 99, top2 ? r.place : Math.max(3, r.place));
@@ -253,11 +259,21 @@ function syncLayout() {
 }
 
 function syncScene() {
-  scene.setTraders(st.traders);
+  scene.setTraders(st.traders, marksOf(st));
   const night = st.phase === 'night' || st.phase === 'over'; // 'over': the year ended at night
   syncLayout();
   scene.setTime(st.phase === 'day' ? 'day' : night ? 'night' : 'dawn', E.skyOf(st), E.moodOf(st));
   audio.setBed(night ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
+}
+
+/** What the scene marks: lane cheaters you know of, the eye on a bad name, your cart and counter. */
+function marksOf(st) {
+  return {
+    lane: E.aliveRivals(st).filter((t) => E.laneCount(st, t) > 0).map((t) => t.id),
+    eye: E.repBand(st.heat) >= 2 || st.watch > st.week,
+    cart: !!(st.perks && st.perks.cart),
+    counter: !!(st.perks && st.perks.counter),
+  };
 }
 
 function banner(text, ms = 1800, shake = false) {
@@ -359,6 +375,15 @@ function finishNight() {
     banner('Night falls');
   }
   if (E.player(st).bankrupt) scene.youPose('slump');
+  // Your name got worse: its own moment once the first banner clears, and the lane turns to look.
+  const drop = st.ledger.find((e) => e.kind === 'repDrop');
+  if (drop && !E.player(st).bankrupt) {
+    setTimeout(() => banner(`Your name: "${REP_WORDS[drop.band]}"`, 2600, true), caught || busts.length ? 2500 : 1900);
+    E.aliveRivals(st).slice(0, 3).forEach((t, i) => setTimeout(() => scene.say(t.id, i === 0 ? 'Psst… that one' : '👀', 1400), 2600 + i * 350));
+  }
+  const hunted = st.ledger.find((e) => e.kind === 'hunted');
+  const shark = hunted && E.aliveRivals(st).find((t) => TYPES[t.type].strat === 'mostly');
+  if (shark) setTimeout(() => scene.say(shark.id, 'Rich pickings…', 1800), 4200);
 }
 
 async function nextWeek() {
@@ -534,9 +559,10 @@ function onClick(e) {
         if (what === 'gossip') {
           const t = st.traders[id];
           toast(res.trait ? traitText(t, res.trait) : `Nobody has anything new on ${t.name}.`);
-        } else toast({ forecast: 'The scout is sure now: the forecast is certain.', cart: 'Bigger cart: the market takes more of each good and pays a little better.', counter: 'You hired a counter: counting costs half and finds more.', crier: 'The crier sings your praises. People talk a little less.' }[what]);
+        } else toast({ forecast: 'The scout is sure now: the forecast is certain.', cart: 'Bigger cart (by your stall): the market takes more of each good and pays a little better. Counted in your worth.', counter: 'You hired a counter (the abacus on your stall): counting costs half and finds more. Counted in your worth.', crier: 'The crier sings your praises. People talk a little less.' }[what]);
         if (what === 'forecast') ui.trustedNow = true;
         saveGame();
+        scene.setTraders(st.traders, marksOf(st)); // the cart and the abacus show on your stall
         renderAll();
       }
       break;
@@ -622,7 +648,7 @@ function onClick(e) {
           saveProg();
         }
         saveGame();
-        scene.setTraders(st.traders);
+        scene.setTraders(st.traders, marksOf(st));
         renderAll();
       }
       break;
@@ -643,7 +669,7 @@ function onClick(e) {
         audio.sfx(act === 'sell' ? 'register' : 'coin');
         ui.qty[g] = 1;
         saveGame();
-        scene.setTraders(st.traders);
+        scene.setTraders(st.traders, marksOf(st));
         renderAll();
       }
       break;

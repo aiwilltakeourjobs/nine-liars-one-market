@@ -2450,3 +2450,243 @@ p.miss {
     animation: none;
   }
 }
+
+/* ---- round 5 (tester round 3) ------------------------------------------- */
+/* Known to cheat other stalls: grey ink tag beside the mood face. */
+#scene .laneb-c {
+  fill: #ece8df;
+  stroke: #6b6458;
+  stroke-width: 2;
+}
+#scene .laneb-x {
+  stroke: #4c463d;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+#scene .laneb-d {
+  fill: #4c463d;
+}
+/* Your stall: the cart, the abacus, the watching eye. */
+#scene .cart-box {
+  fill: #c99a62;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+#scene .cart-w {
+  fill: #f6efe0;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+#scene .abacus .beads circle {
+  fill: var(--red);
+  stroke: var(--ink);
+  stroke-width: 0.8;
+}
+#scene .eye-w {
+  fill: #fff;
+  stroke: var(--red);
+  stroke-width: 2.2;
+}
+#scene .eye-p {
+  fill: var(--ink);
+}
+#scene .watcheye {
+  animation: eyeblink 4s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes eyeblink {
+  0%, 92%, 100% { opacity: 1; }
+  95% { opacity: 0.2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #scene .watcheye { animation: none; }
+}
+/* Net worth: the You row keeps its face column, so it never wraps. */
+.standings li.me .who {
+  grid-column: auto;
+}
+/* Stamps sit clear of the text beside them. */
+.act.decided {
+  gap: 0.8em;
+}
+.act.decided .stamp {
+  margin: 0.1em 0.25em 0.1em 0.15em;
+}
+/* Lane cheats: a grey ink chip, next to the red "cheated you" one. */
+.lanechip {
+  color: #4c463d;
+  border-bottom: 1.5px dashed #6b6458;
+  white-space: nowrap;
+}
+.why {
+  margin: 0.15em 0;
+  color: var(--blue);
+}
+/* Rival cards: the three controls in one tidy row. */
+.rctl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5em, 1fr));
+  gap: 0.35em;
+  margin-top: 0.4em;
+}
+.rctl .call {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+  padding: 0.25em 0.4em;
+}
+.rctl .call small {
+  font-size: max(12px, 0.75em);
+  opacity: 0.8;
+}
+.rctl .call.on {
+  background: #e3e8fb;
+}
+.call.short,
+.buyup.short {
+  border-style: dashed;
+  border-color: var(--red);
+  color: var(--red);
+  background: transparent;
+}
+/* Shop: can buy = solid ink; can't afford = dashed red; owned = a green tick, not greyed out. */
+.buyup.can {
+  background: var(--ink);
+  color: var(--paper-hi);
+}
+.buyup.owned {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: bold;
+  cursor: default;
+}
+.card.upgrades li.owned {
+  background: rgba(70, 140, 70, 0.08);
+  border-radius: 6px;
+}
+.card.upgrades li small.eff {
+  display: block;
+  font-style: italic;
+}
+/* The celebration: confetti for any top-2 finish, and a podium. */
+.splat i:nth-child(4n) {
+  background: var(--blue);
+  border-radius: 2px;
+  width: 0.5em;
+  height: 0.9em;
+}
+.splat i:nth-child(n + 15) {
+  left: calc(4% + ((var(--i) - 14) * 9.5%));
+  top: -14%;
+  animation-delay: calc(400ms + (var(--i) - 14) * 90ms);
+}
+.podium {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0.3em;
+  margin: 0.2em auto 0.5em;
+}
+.pod {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 5.5em;
+  min-width: 0;
+}
+.pod b {
+  font-size: 0.9em;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pod .pface svg {
+  width: 2em;
+  height: 2.5em;
+}
+.pod .block {
+  width: 100%;
+  border: 2.5px solid var(--ink);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: var(--paper);
+  font-family: var(--head);
+  font-size: 1.1em;
+  animation: podrise 0.5s ease-out both;
+}
+.pod.p1 .block {
+  height: 3.2em;
+  background: #f4dd8c;
+  animation-delay: 0.35s;
+}
+.pod.p2 .block {
+  height: 2.3em;
+  background: #e2e2e2;
+  animation-delay: 0.2s;
+}
+.pod.p3 .block {
+  height: 1.6em;
+  background: #e8c7a2;
+}
+.pod.me b {
+  color: var(--blue);
+}
+@keyframes podrise {
+  from { transform: scaleY(0); transform-origin: bottom; }
+  to { transform: scaleY(1); transform-origin: bottom; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pod .block { animation: none; }
+}
+/* Side by side: toasts sit over the notebook, above the footer, never on a rival's head. */
+@media (min-aspect-ratio: 23/20) {
+  .toast {
+    left: auto;
+    right: 1em;
+    bottom: 5.2em;
+    transform: rotate(-1deg);
+    max-width: min(34vw, 26em);
+  }
+}
+/* Phone upright: two lines per good, so four goods fit in view. The weekly cap is on the max buttons. */
+@media (max-width: 560px) {
+  .mrow .mroom > small:not(.only):not(.spc) {
+    display: none;
+  }
+  .mrow .mroom:not(:has(.only, .spc)) {
+    display: none;
+  }
+  .mrow {
+    padding-top: 0.2em;
+    padding-bottom: 0.25em;
+    row-gap: 0.15em;
+  }
+  .mrow .mgood small,
+  .mrow .mprice small {
+    line-height: 1.05;
+  }
+}
+/* A decided card is one line: no button-height floor once the buttons are gone. */
+.act.decided {
+  min-height: 0;
+}
+/* Result sheet: no empty band at the top; the stamp stays clear of the sound button. */
+.result-sheet {
+  padding-top: 0.5em;
+}
+.result-sheet .bigstamp {
+  margin-top: 0.3em;
+  margin-bottom: 0.2em;
+  font-size: clamp(1.6em, 5.2vmin, 2.7em);
+}
+.result-sheet .kicker {
+  margin-top: 0.2em;
+}

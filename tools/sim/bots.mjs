@@ -132,6 +132,7 @@ function laterCost(st, o, opt, opts) {
 /** The best way to cheat o, or null if none beats dealing fair. */
 function bestCheat(st, o, opts) {
   if (st.heat >= (opts.maxHeat ?? 5)) return null; // lie low until the talk dies down
+  if (opts.warmOnly && st.traders[o.rival].trust < 1) return null; // only rivals who like you
   const allowed = opts.methods;
   const pay = Math.max(1, offerValue(st, o).pay);
   let best = null;
@@ -276,6 +277,8 @@ export const BOTS = {
   onlyWater: withNight((st) => smartWeek(st, { cheat: true, inspect: true, methods: ['water'] })),
   onlySwap: withNight((st) => smartWeek(st, { cheat: true, inspect: true, methods: ['swap'] })),
   onlyIou: withNight((st) => smartWeek(st, { cheat: true, inspect: true, methods: ['iou'] })),
+  /** Waters down only rivals who like you (testers' near-free exploit). */
+  waterWarm: withNight((st) => smartWeek(st, { cheat: true, inspect: true, methods: ['water'], warmOnly: true, maxRisk: 0.7, margin: 0 })),
   /** Says yes to everything, buys on a whim, never plans for the fee. */
   careless(st) {
     for (const o of st.offers) answer(st, o.id, canCover(st, o) && ratio(st, o) >= 0.7 ? 'fair' : 'no');

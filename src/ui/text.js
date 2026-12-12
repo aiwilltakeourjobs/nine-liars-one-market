@@ -1,11 +1,19 @@
 // text.js: every sentence the game shows, built from the engine state.
 
 import { GOODS, EVENTS, TYPES, METHODS, BAL, calendar, beatAt } from '../core/data.js';
-import { eventsAt, rulesOf, forecastMult, priceOf, COINS, repBand } from '../core/engine.js';
+import { eventsAt, rulesOf, forecastMult, priceOf, COINS, repBand, targetMult } from '../core/engine.js';
 
 /** Your reputation in a word, and what it does. */
 export const REP_WORDS = ['Spotless', 'Clean', 'Talked about', 'Shady', 'Notorious'];
 export const repWord = (heat) => REP_WORDS[repBand(heat)];
+/** What a bad name does to you, in one line. */
+export const REP_HELP = [
+  '',
+  '',
+  'Every rival counts your goods closer and offers a little less. Deal fair for a few weeks (or pay the town crier) and it fades.',
+  'Rivals check almost everything you hand over, and offers get mean. It takes many fair weeks to live down.',
+  'Everyone expects you to cheat: most cheats get caught and offers are poor. Only a long honest stretch fixes it.',
+];
 export const methodName = (m) => METHODS[m]?.name || 'Light sack';
 
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -62,18 +70,6 @@ export function seasonLine(st, week = st.week) {
   return total > 1 ? `${calendar(week).season} · season ${n} of ${total}` : calendar(week).season;
 }
 
-/** "Wheat up to ~20 (2× normal)": what an effect does, in coins, against the normal price. */
-function fxText(fx, goods) {
-  return Object.entries(fx)
-    .filter(([g]) => goods.includes(g))
-    .map(([g, m]) => {
-      const to = Math.round(GOODS[g].base * m);
-      const times = m === 0.5 ? 'half the normal price' : `${m}× normal`;
-      return `${GOODS[g].name} ${m >= 1 ? 'up' : 'down'} to ~${to} (${times})`;
-    })
-    .join(' · ');
-}
-
 /** This week's headline: { title, fx, mood } */
 export function headline(st) {
   const week = st.week;
@@ -81,21 +77,32 @@ export function headline(st) {
   const evs = eventsAt(st, week);
   const parts = [];
   const fx = [];
+  const touched = new Set();
   if (beat) {
     parts.push(beat.title);
-    const t = fxText(beat.fx, st.goods);
-    if (t) fx.push(t);
+    for (const g of Object.keys(beat.fx)) touched.add(g);
   }
+  const extra = [];
   for (const id of evs) {
     const e = EVENTS[id];
     const start = Math.max(...Object.keys(st.schedule).filter((w) => st.schedule[w] === id && Number(w) <= week).map(Number));
     parts.push(e.weeks > 1 ? `${e.title} (week ${week - start + 1} of ${e.weeks})` : e.title);
-    let t = fxText(e.fx, st.goods);
-    if (e.allFx) t = [t, `everything else ${Math.round((1 - e.allFx) * 100)}% cheaper`].filter(Boolean).join(' · ');
-    if (e.ratWheat) t = `Everyone loses ${Math.round(e.ratWheat * 100)}% of their Wheat`;
-    if (e.fee) t = `Stall fee doubled this week`;
-    if (t) fx.push(t);
+    for (const g of Object.keys(e.fx)) touched.add(g);
+    if (e.allFx) extra.push(`everything else ${Math.round((1 - e.allFx) * 100)}% cheaper`);
+    if (e.ratWheat) extra.push(`Everyone loses ${Math.round(e.ratWheat * 100)}% of their Wheat`);
+    if (e.fee) extra.push('Stall fee doubled this week');
   }
+  // One line per good: what the calendar and the news push it to together.
+  for (const g of st.goods) {
+    if (!touched.has(g)) continue;
+    const m = targetMult(st, g, week, evs);
+    if (Math.abs(m - 1) < 0.05) continue;
+    const base = GOODS[g].base;
+    const to = Math.round(Math.min(base * BAL.clampHi, Math.max(base * BAL.clampLo, base * m)));
+    const times = Math.abs(m - 0.5) < 0.01 ? 'half the normal price' : `${Math.round(Math.min(m, BAL.clampHi) * 10) / 10}× normal`;
+    fx.push(`${GOODS[g].name} ${m >= 1 ? 'up' : 'down'} to ~${to} (${times})`);
+  }
+  fx.push(...extra);
   if (!parts.length) parts.push(quietTitle(week));
   return { title: parts.join(' + '), fx: fx.join(' · ') || 'Prices drift back toward normal.' };
 }
@@ -146,7 +153,9 @@ export function forecast(st) {
   const rec = st.fcRecord && st.fcRecord.total ? st.fcRecord : null;
   return {
     title: lines.join(' '), fx: fx.join(' · '), sure: f.trusted ? 1 : f.sure, trusted: f.trusted,
-    record: rec ? `Right ${rec.right} of ${rec.total} this level` : '',
+    // The label is the real hit rate once there's a record to go on.
+    record: rec && (f.trusted || rec.total < 5) ? `Right ${rec.right} of ${rec.total} this level` : '',
+    label: f.trusted ? '' : rec && rec.total >= 5 ? `Right ${rec.right} of ${rec.total} so far (${Math.round((100 * rec.right) / rec.total)}%)` : `Usually right (about ${Math.round(f.sure * 100)}%)`,
     miss: st.fcMiss ? (st.fcMiss.said ? `Last week's forecast was wrong: no ${EVENTS[st.fcMiss.said].title.toLowerCase()}${st.whisper ? ', only a whiff of it' : ''}.` : `Last week's forecast missed ${EVENTS[st.fcMiss.came].title.toLowerCase()}.`) : '',
   };
 }
@@ -277,7 +286,11 @@ export function ledgerLines(st) {
         break;
       }
       case 'fee':
-        out.push({ tone: 'info', small: true, text: `Everyone paid the stall fee: ${e.fee} coins.${e.levy ? ` You also paid the guild levy on being well ahead: ${e.levy}.` : ''}` });
+        out.push({ tone: 'info', small: true, text: `Everyone paid the stall fee: ${e.fee} coins.` });
+        if (e.levy) out.push({ tone: 'warn', text: `Guild levy: ${plural(e.levy, 'coin')}. You lead the next stall by ${e.lead}, and the guild takes ${Math.round(BAL.levyRate * 100)}% of a lead every week.` });
+        break;
+      case 'hunted':
+        out.push({ tone: 'warn', big: true, text: 'You lead the market, and the Sharks have noticed: they\'ll come round more often and cheat you every time while you\'re on top.' });
         break;
       case 'tipBought':
         out.push({ tone: 'info', rival: t.id, text: `${t.name} whispered: "${traitText(st.traders[e.target], e.trait)}"` });
@@ -298,7 +311,7 @@ export function ledgerLines(st) {
         out.push({ tone: 'good', rival: t.id, big: true, text: `${t.name} trusts you now: partners. Better deals and more visits from here on.` });
         break;
       case 'repDrop':
-        out.push({ tone: 'bad', sfx: 'caught', big: true, rep: e.band, text: `People are talking. Your name is now "${REP_WORDS[e.band]}": everyone will count closer and offer less.` });
+        out.push({ tone: 'bad', sfx: 'caught', big: true, rep: e.band, text: `People are talking. Your name is now "${REP_WORDS[e.band]}". ${REP_HELP[e.band]}` });
         break;
       case 'newcomer':
         out.push({ tone: 'warn', rival: t.id, big: true, text: `A newcomer takes the empty stall: ${t.name}. ${t.intro || ''}` });
