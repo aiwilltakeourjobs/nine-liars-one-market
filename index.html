@@ -10,48 +10,24 @@
     <script type="module" src="src/main.js"></script>
   </head>
   <body>
-    <div id="stage">
-      <canvas id="game"></canvas>
-      <div id="ui">
-        <div class="topbar">
-          <button id="btn-sound" class="icon" aria-label="Toggle sound">&#9835;</button>
-          <button id="btn-pause" class="icon hidden" aria-label="Pause">II</button>
-        </div>
-
-        <div id="scr-loading" class="screen">
-          <h1>Coin Dash</h1>
-          <p>Loading&hellip;</p>
-        </div>
-
-        <div id="scr-title" class="screen hidden">
-          <h1>Coin Dash</h1>
-          <p id="controls-hint" class="hint"></p>
-          <button id="btn-play" class="big">Play</button>
-          <p id="title-progress" class="small"></p>
-        </div>
-
-        <div id="scr-pause" class="screen hidden">
-          <h2>Paused</h2>
-          <button id="btn-resume" class="big">Resume</button>
-        </div>
-
-        <div id="scr-level" class="screen hidden">
-          <h2 id="level-title">Level cleared!</h2>
-          <p id="level-earned"></p>
-          <button id="btn-double" class="reward">&#9654; Watch an ad to double your coins</button>
-          <p id="double-msg" class="small"></p>
-          <button id="btn-next" class="big">Next level</button>
-        </div>
-
-        <div id="scr-over" class="screen hidden">
-          <h2>Out of hearts</h2>
-          <p>Coins from this attempt are lost. Your level is kept.</p>
-          <button id="btn-retry" class="big">Try again</button>
-        </div>
-
-        <div id="env-badge"></div>
-        <div id="rotate-hint">Rotate your device for a bigger view</div>
+    <div id="app" class="app booting">
+      <div id="scene-wrap">
+        <svg id="scene" role="img" aria-label="The market: your stall and your rivals' stalls"></svg>
+        <div id="banner" class="banner" aria-live="polite"></div>
       </div>
+      <aside id="desk" aria-label="Your notebook">
+        <header id="hud"></header>
+        <nav id="tabs" role="tablist"></nav>
+        <main id="page" tabindex="-1"></main>
+        <footer id="foot">
+          <p id="foot-note"></p>
+          <button id="next" class="next" data-act="next">Next</button>
+        </footer>
+      </aside>
     </div>
+    <div id="overlay" class="overlay" aria-live="polite">
+      <div class="sheet loading-sheet"><h1 class="logo"><span class="ring">9</span> Liars, <span class="ring">1</span> Market</h1><p>Sharpening pencils…</p></div>
+    </div>
+    <div id="toast" class="toast" role="status"></div>
   </body>
 </html>

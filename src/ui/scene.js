@@ -1,0 +1,697 @@
+// scene.js: the market drawn in SVG. Sky, sun and moon on an arc, weather,
+// hills, a lane of stalls (one per trader) and the stick figures who walk
+// between them. It only shows what main.js tells it; it never reads rules.
+
+import { createFigure, placeFigure, POSES, walkPose, lerpPose } from './figure.js';
+import { goodGlyph } from './icons.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+const el = (name, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const f1 = (n) => Math.round(n * 10) / 10;
+
+// Sky colours [top, bottom] per look and phase.
+const SKIES = {
+  clear: { dawn: ['#f4b6a0', '#fbe6c4'], day: ['#9fd0f0', '#e6f3f8'] },
+  cloud: { dawn: ['#c9b5b0', '#eadfcf'], day: ['#b7c5cf', '#e4e8e6'] },
+  dust: { dawn: ['#e6a26a', '#f4d6a6'], day: ['#e7b878', '#f5e0b5'] },
+  storm: { dawn: ['#7f8b99', '#c2c8cc'], day: ['#7d8a99', '#b9c2c8'] },
+  rain: { dawn: ['#95a3b0', '#d3d9db'], day: ['#97a8b6', '#d5dde0'] },
+  frost: { dawn: ['#c6c9e6', '#eef0f6'], day: ['#bcd4ea', '#f0f5f9'] },
+  snow: { dawn: ['#b8bfd3', '#e8ecf2'], day: ['#b2c0d2', '#e9eef3'] },
+  cold: { dawn: ['#a7aec4', '#dde1ea'], day: ['#a3b2c4', '#dfe5ec'] },
+};
+const NIGHT = ['#1d2340', '#3b4170'];
+
+function hex(c) {
+  const n = parseInt(c.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function mix(a, b, k) {
+  const A = hex(a);
+  const B = hex(b);
+  const c = A.map((v, i) => Math.round(v + (B[i] - v) * k));
+  return '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+export function createScene(svg) {
+  svg.setAttribute('xmlns', NS);
+  const defs = el('defs', {}, svg);
+  const grad = el('linearGradient', { id: 'skyg', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  const stopTop = el('stop', { offset: '0', 'stop-color': '#9fd0f0' }, grad);
+  const stopBot = el('stop', { offset: '1', 'stop-color': '#e6f3f8' }, grad);
+
+  const sky = el('rect', { fill: 'url(#skyg)', x: 0, y: 0 }, svg);
+  const stars = el('g', { class: 'stars' }, svg);
+  const sunG = el('g', { class: 'sun' }, svg);
+  const sunDisc = el('circle', { r: 20, class: 'sun-disc' }, sunG);
+  const sunRays = el('path', { class: 'sun-rays', fill: 'none' }, sunG);
+  const moonG = el('g', { class: 'moon' }, svg);
+  el('path', { class: 'moon-disc', d: 'M6 -16a17 17 0 1 0 0 32a13 13 0 1 1 0 -32z' }, moonG);
+  const clouds = el('g', { class: 'clouds' }, svg);
+  const hills = el('path', { class: 'hills' }, svg);
+  const hills2 = el('path', { class: 'hills far' }, svg);
+  const ground = el('rect', { class: 'ground' }, svg);
+  const laneLine = el('path', { class: 'lane', fill: 'none' }, svg);
+  const backLayer = el('g', { class: 'stalls back' }, svg);
+  const frontLayer = el('g', { class: 'walkers' }, svg);
+  const youLayer = el('g', { class: 'you' }, svg);
+  const weather = el('g', { class: 'weather' }, svg);
+  const haze = el('rect', { class: 'haze', x: 0, y: 0, opacity: 0 }, svg);
+  const bubbles = el('g', { class: 'bubbles' }, svg);
+
+  let W = 800;
+  let H = 400;
+  let traders = [];
+  const stalls = new Map(); // id -> { g, fig, home:{x,y}, scale }
+  let you = null;
+  let visitorsAt = new Map(); // id -> slot index
+  const tweens = new Set();
+  let skyLook = 'clear';
+  let phase = 'day';
+  let mood = 'good';
+  let skyFrom = ['#9fd0f0', '#e6f3f8'];
+  let skyTo = skyFrom;
+  let skyK = 1;
+  let sunA = 2.7; // radians along the arc (pi = left horizon, 0 = right)
+  let sunTarget = 2.7;
+  let moonA = Math.PI + 0.4;
+  let moonTarget = Math.PI + 0.4;
+  let t0 = performance.now();
+  let lastBoil = 0;
+  let running = false;
+  let reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let wxParticles = [];
+  let wxKind = 'none';
+
+  // -------------------------------------------------------------------------
+  // Layout
+
+  function geometry() {
+    const horizon = H * 0.46;
+    const n = traders.filter((t) => !t.isPlayer).length || 1;
+    const twoRows = W / n < 92;
+    const perRow = twoRows ? Math.ceil(n / 2) : n;
+    const margin = W * 0.04;
+    const slotW = (W - margin * 2) / perRow;
+    const stallH = Math.min(slotW * 0.95, H * (twoRows ? 0.17 : 0.24));
+    const rowY = twoRows ? [H * 0.55, H * 0.69] : [H * 0.64];
+    const youScale = Math.min(H * 0.29, W * 0.26) / 104;
+    return { horizon, twoRows, perRow, margin, slotW, stallH, rowY, youScale, youY: H * 0.985 };
+  }
+
+  function layout(w, h) {
+    W = Math.max(50, w);
+    H = Math.max(50, h);
+    svg.setAttribute('viewBox', `0 0 ${f1(W)} ${f1(H)}`);
+    sky.setAttribute('width', W);
+    sky.setAttribute('height', H);
+    haze.setAttribute('width', W);
+    haze.setAttribute('height', H);
+    const g = geometry();
+    ground.setAttribute('x', 0);
+    ground.setAttribute('y', g.horizon);
+    ground.setAttribute('width', W);
+    ground.setAttribute('height', H - g.horizon);
+    hills.setAttribute('d', hillPath(g.horizon, 0.06, 3));
+    hills2.setAttribute('d', hillPath(g.horizon - H * 0.02, 0.1, 7));
+    laneLine.setAttribute('d', `M0 ${f1(g.rowY[g.rowY.length - 1] + 6)}Q${f1(W / 2)} ${f1(g.rowY[g.rowY.length - 1] + 14)} ${f1(W)} ${f1(g.rowY[g.rowY.length - 1] + 4)}`);
+    placeStars();
+    placeClouds();
+    rebuildStalls();
+    resetWeather();
+    frame(performance.now(), true);
+  }
+
+  function hillPath(y, amp, seed) {
+    let d = `M0 ${f1(y)}`;
+    const steps = 8;
+    for (let i = 1; i <= steps; i++) {
+      const x = (W * i) / steps;
+      const cx = x - W / steps / 2;
+      const cy = y - H * amp * (0.5 + 0.5 * Math.sin(i * seed));
+      d += `Q${f1(cx)} ${f1(cy)} ${f1(x)} ${f1(y)}`;
+    }
+    return d + `L${f1(W)} ${f1(H)}L0 ${f1(H)}Z`;
+  }
+
+  function placeStars() {
+    stars.textContent = '';
+    for (let i = 0; i < 26; i++) {
+      const x = ((i * 137.5) % 100) / 100 * W;
+      const y = (((i * 61.8) % 100) / 100) * H * 0.42;
+      el('path', { d: `M${f1(x - 2)} ${f1(y)}h4M${f1(x)} ${f1(y - 2)}v4`, class: 'star' }, stars);
+    }
+  }
+
+  function placeClouds() {
+    clouds.textContent = '';
+    for (let i = 0; i < 3; i++) {
+      const c = el('path', { class: 'cloud', d: cloudD(0, 0, Math.min(W, H) * (0.09 + i * 0.02)) }, clouds);
+      c.dataset.x = String((W * (0.15 + i * 0.33)) % W);
+      c.dataset.y = String(H * (0.1 + (i % 2) * 0.12));
+      c.dataset.s = String(6 + i * 3);
+    }
+  }
+
+  function cloudD(x, y, r) {
+    return (
+      `M${f1(x - r * 1.6)} ${f1(y)}` +
+      `q${f1(-r * 0.2)} ${f1(-r * 0.9)} ${f1(r * 0.7)} ${f1(-r * 0.7)}` +
+      `q${f1(r * 0.3)} ${f1(-r * 0.9)} ${f1(r * 1.3)} ${f1(-r * 0.3)}` +
+      `q${f1(r * 0.9)} ${f1(-r * 0.3)} ${f1(r * 1.0)} ${f1(r * 0.5)}` +
+      `q${f1(r * 0.7)} ${f1(r * 0.2)} ${f1(r * 0.2)} ${f1(r * 0.5)}z`
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Stalls and figures
+
+  function stallSvg(g, w, h, color, name, goods, closed) {
+    const s = [];
+    if (closed) {
+      s.push(`<path class="plot" d="M${f1(-w / 2)} 0h${f1(w)}" />`);
+      s.push(`<path class="ink thin" d="M${f1(-w * 0.15)} 0v${f1(-h * 0.45)}M${f1(-w * 0.3)} ${f1(-h * 0.45)}h${f1(w * 0.3)}v${f1(-h * 0.18)}h${f1(-w * 0.3)}z" />`);
+      s.push(`<text class="stall-name gone" x="${f1(-w * 0.15)}" y="${f1(-h * 0.5)}" font-size="${f1(h * 0.13)}">gone</text>`);
+      s.push(`<text class="stall-name" x="0" y="${f1(h * 0.2)}" font-size="${f1(Math.max(11, h * 0.15))}">${name}</text>`);
+      g.innerHTML = s.join('');
+      return;
+    }
+    const top = -h;
+    const aw = h * 0.22;
+    // poles
+    s.push(`<path class="ink" d="M${f1(-w / 2 + 3)} ${f1(-h * 0.42)}V${f1(top + aw)}M${f1(w / 2 - 3)} ${f1(-h * 0.42)}V${f1(top + aw)}" />`);
+    // awning with stripes
+    const stripes = 6;
+    let aw1 = '';
+    for (let i = 0; i < stripes; i++) {
+      if (i % 2) continue;
+      const x0 = -w / 2 - 4 + ((w + 8) * i) / stripes;
+      const x1 = -w / 2 - 4 + ((w + 8) * (i + 1)) / stripes;
+      aw1 += `M${f1(x0 + 3)} ${f1(top)}L${f1(x1 + 2)} ${f1(top)}L${f1(x1)} ${f1(top + aw)}L${f1(x0)} ${f1(top + aw)}Z`;
+    }
+    s.push(`<path class="awning-base" d="M${f1(-w / 2 + 1)} ${f1(top)}H${f1(w / 2 + 2)}L${f1(w / 2 + 4)} ${f1(top + aw)}H${f1(-w / 2 - 4)}Z" />`);
+    s.push(`<path class="awning" fill="${color}" d="${aw1}" />`);
+    let sc = `M${f1(-w / 2 - 4)} ${f1(top + aw)}`;
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      const x = -w / 2 - 4 + ((w + 8) * (i + 1)) / n;
+      sc += `Q${f1(x - (w + 8) / n / 2)} ${f1(top + aw + h * 0.08)} ${f1(x)} ${f1(top + aw)}`;
+    }
+    s.push(`<path class="scallop" fill="${color}" d="${sc}Z" />`);
+    s.push(`<path class="ink" fill="none" d="M${f1(-w / 2 + 1)} ${f1(top)}H${f1(w / 2 + 2)}L${f1(w / 2 + 4)} ${f1(top + aw)}${sc.replace(/^M[^Q]+/, '').replace(/Q/g, 'Q')}" />`);
+    g.innerHTML = s.join('');
+    g.dataset.w = String(w);
+    g.dataset.h = String(h);
+    // counter goes in a separate group above the figure (added by caller)
+    void goods;
+  }
+
+  function counterSvg(w, h, name, goods) {
+    const s = [];
+    s.push(`<path class="counter" d="M${f1(-w / 2)} ${f1(-h * 0.45)}h${f1(w)}v${f1(h * 0.45)}h${f1(-w)}z" />`);
+    s.push(`<path class="ink" fill="none" d="M${f1(-w / 2 - 1)} ${f1(-h * 0.45)}l${f1(w + 2)} 1M${f1(-w / 2)} ${f1(-h * 0.45)}v${f1(h * 0.45)}M${f1(w / 2)} ${f1(-h * 0.44)}v${f1(h * 0.44)}M${f1(-w / 2 - 2)} 0h${f1(w + 4)}" />`);
+    const fs = Math.max(11, h * 0.16);
+    s.push(`<text class="stall-name" x="0" y="${f1(-h * 0.14)}" font-size="${f1(fs)}">${name}</text>`);
+    const icons = goods.slice(0, 3);
+    icons.forEach((g, i) => {
+      const x = -w * 0.28 + (i * w * 0.56) / Math.max(1, icons.length - 1 || 1);
+      s.push(`<g transform="translate(${f1(icons.length === 1 ? 0 : x)} ${f1(-h * 0.52)})">${goodGlyph(g, h / 95)}</g>`);
+    });
+    return s.join('');
+  }
+
+  function rebuildStalls() {
+    backLayer.textContent = '';
+    youLayer.textContent = '';
+    const g = geometry();
+    const rivals = traders.filter((t) => !t.isPlayer);
+    rivals.forEach((t, i) => {
+      const row = g.twoRows ? (i < g.perRow ? 0 : 1) : 0;
+      const idx = g.twoRows && row === 1 ? i - g.perRow : i;
+      const inRow = g.twoRows ? (row === 0 ? g.perRow : rivals.length - g.perRow) : rivals.length;
+      const rowW = inRow * g.slotW;
+      const x = (W - rowW) / 2 + g.slotW * (idx + 0.5);
+      const y = g.rowY[row];
+      const scale = row === 0 && g.twoRows ? 0.88 : 1;
+      const w = g.slotW * 0.78 * scale;
+      const h = g.stallH * scale;
+      let s = stalls.get(t.id);
+      if (s && s.fig.look.name !== t.name) {
+        s.fig.el.remove();
+        stalls.delete(t.id);
+        visitorsAt.delete(t.id);
+        s = null;
+      }
+      if (!s) {
+        const fig = createFigure(t, 7 + t.id * 31);
+        s = { fig, closed: false };
+        stalls.set(t.id, s);
+      }
+      s.home = { x, y: y - h * 0.2 };
+      s.figScale = (h * 0.95) / 104;
+      s.w = w;
+      s.h = h;
+      const grp = el('g', { transform: `translate(${f1(x)} ${f1(y)})`, class: 'stall', 'data-id': t.id }, backLayer);
+      const back = el('g', {}, grp);
+      stallSvg(back, w, h, t.color, t.name, [], t.bankrupt && !s.leaving);
+      s.figSlot = el('g', {}, grp);
+      s.counter = el('g', { class: 'counter-g' }, grp);
+      if (!t.bankrupt || s.leaving) s.counter.innerHTML = counterSvg(w, h, t.name, Object.keys(t.stock).filter((k) => t.stock[k] > 0));
+      s.group = grp;
+      s.x = x;
+      s.y = y;
+      const f = s.fig;
+      f.scale = s.figScale;
+      if (!visitorsAt.has(t.id) && !s.walking && !s.leaving) {
+        // at home behind the counter (local coords)
+        s.figSlot.appendChild(f.el);
+        f.x = 0;
+        f.y = -h * 0.2;
+        f.facing = x < W / 2 ? 1 : -1;
+        f.hidden = t.bankrupt;
+        f.pose = { ...POSES.stand };
+      }
+      f.mood = t.trust;
+      placeFigure(f);
+    });
+    // You: front and centre.
+    const yw = Math.min(W * 0.36, H * 0.5);
+    const yh = g.youScale * 104 * 0.95;
+    const yg = el('g', { transform: `translate(${f1(W / 2)} ${f1(g.youY)})`, class: 'stall you-stall' }, youLayer);
+    const yb = el('g', {}, yg);
+    const me = traders.find((t) => t.isPlayer);
+    if (me) {
+      stallSvg(yb, yw, yh, me.color, '', [], false);
+      if (!you) you = createFigure(me, 99);
+      const slot = el('g', {}, yg);
+      slot.appendChild(you.el);
+      you.scale = g.youScale * 0.92;
+      you.x = -yw * 0.18;
+      you.y = -yh * 0.2;
+      you.facing = 1;
+      if (!you.pose) you.pose = { ...POSES.stand };
+      placeFigure(you);
+      const ctr = el('g', { class: 'counter-g' }, yg);
+      ctr.innerHTML = counterSvg(yw, yh, 'YOU', Object.keys(me.stock).filter((k) => me.stock[k] > 0));
+      youStall = { x: W / 2, y: g.youY, w: yw, h: yh };
+    }
+    // Re-place visitors at their slots.
+    for (const [id, slot] of visitorsAt) {
+      const s = stalls.get(id);
+      if (!s) continue;
+      const p = visitorSpot(slot);
+      if (!s.walking) {
+        frontLayer.appendChild(s.fig.el);
+        s.fig.x = p.x;
+        s.fig.y = p.y;
+        s.fig.scale = p.scale;
+        s.fig.facing = p.x < W / 2 ? 1 : -1;
+        s.fig.hidden = false;
+        placeFigure(s.fig);
+      }
+    }
+  }
+  let youStall = { x: 400, y: 380, w: 200, h: 100 };
+
+  function visitorSpot(slot) {
+    const g = geometry();
+    const side = slot % 2 === 0 ? -1 : 1;
+    const k = Math.floor(slot / 2);
+    const scale = g.youScale * 0.85;
+    const off = youStall.w / 2 + 104 * scale * (0.25 + 0.42 * k);
+    let x = W / 2 + side * off;
+    x = Math.max(104 * scale * 0.3, Math.min(W - 104 * scale * 0.3, x));
+    return { x, y: g.youY - 2, scale };
+  }
+
+  // -------------------------------------------------------------------------
+  // Animation helpers
+
+  function tween(ms, step, done) {
+    const tw = { start: performance.now(), ms, step, done };
+    tweens.add(tw);
+    kick();
+    return tw;
+  }
+
+  function walk(s, from, to, ms, opts = {}) {
+    return new Promise((resolve) => {
+      // A newer walk for the same figure cancels this one.
+      const token = (s.walkToken = (s.walkToken || 0) + 1);
+      if (s.tween) tweens.delete(s.tween);
+      s.walking = true;
+      const f = s.fig;
+      frontLayer.appendChild(f.el);
+      f.hidden = false;
+      f.facing = to.x >= from.x ? 1 : -1;
+      const steps = Math.max(2, Math.abs(to.x - from.x) / (14 * f.scale));
+      s.tween = tween(
+        reduce ? 1 : ms,
+        (k) => {
+          if (token !== s.walkToken) return;
+          const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+          f.x = from.x + (to.x - from.x) * e;
+          f.y = from.y + (to.y - from.y) * e;
+          f.scale = from.scale + (to.scale - from.scale) * e;
+          f.pose = walkPose(k * steps * Math.PI, opts.carry);
+          placeFigure(f);
+        },
+        () => {
+          if (token !== s.walkToken) return resolve(false);
+          s.walking = false;
+          s.tween = null;
+          f.pose = { ...POSES.stand };
+          placeFigure(f);
+          resolve(true);
+        },
+      );
+    });
+  }
+
+  function homeWorld(s) {
+    return { x: s.x, y: s.y - s.h * 0.2 + 0.0001, scale: s.figScale };
+  }
+
+  // -------------------------------------------------------------------------
+  // Frame loop
+
+  function kick() {
+    if (running) return;
+    running = true;
+    requestAnimationFrame(loop);
+  }
+
+  function loop(now) {
+    frame(now, false);
+    const idleAnim = !reduce && document.visibilityState === 'visible';
+    if (tweens.size || idleAnim || skyK < 1) requestAnimationFrame(loop);
+    else running = false;
+  }
+
+  function frame(now, force) {
+    const t = (now - t0) / 1000;
+    // tweens
+    for (const tw of [...tweens]) {
+      const k = Math.min(1, (now - tw.start) / tw.ms);
+      tw.step(k);
+      if (k >= 1) {
+        tweens.delete(tw);
+        tw.done && tw.done();
+      }
+    }
+    // sky
+    if (skyK < 1) {
+      skyK = Math.min(1, skyK + 0.03);
+    }
+    const top = mix(skyFrom[0], skyTo[0], skyK);
+    const bot = mix(skyFrom[1], skyTo[1], skyK);
+    stopTop.setAttribute('stop-color', top);
+    stopBot.setAttribute('stop-color', bot);
+    // sun & moon glide toward their targets
+    sunA += (sunTarget - sunA) * (force ? 1 : 0.06);
+    moonA += (moonTarget - moonA) * (force ? 1 : 0.06);
+    const cx = W / 2;
+    const cy = H * 0.5;
+    const rx = W * 0.46;
+    const ry = H * 0.42;
+    const sx = cx + Math.cos(sunA) * rx;
+    const sy = cy - Math.sin(sunA) * ry;
+    const sr = Math.min(W, H) * 0.055;
+    sunG.setAttribute('transform', `translate(${f1(sx)} ${f1(sy)})`);
+    sunDisc.setAttribute('r', f1(sr));
+    if (force || now - lastBoil > 160) {
+      let d = '';
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2 + t * 0.15;
+        const r1 = sr * 1.35;
+        const r2 = sr * (1.7 + 0.12 * Math.sin(t * 3 + i));
+        d += `M${f1(Math.cos(a) * r1)} ${f1(Math.sin(a) * r1)}L${f1(Math.cos(a) * r2)} ${f1(Math.sin(a) * r2)}`;
+      }
+      sunRays.setAttribute('d', d);
+    }
+    const mx = cx + Math.cos(moonA) * rx;
+    const my = cy - Math.sin(moonA) * ry;
+    moonG.setAttribute('transform', `translate(${f1(mx)} ${f1(my)}) scale(${f1(sr / 17)})`);
+    stars.style.opacity = phase === 'night' ? '1' : '0';
+    // clouds drift
+    for (const c of clouds.children) {
+      const x = (Number(c.dataset.x) + t * Number(c.dataset.s)) % (W * 1.3) - W * 0.15;
+      c.setAttribute('transform', `translate(${f1(x)} ${c.dataset.y})`);
+    }
+    // weather particles
+    stepWeather(t);
+    // idle figures breathe and boil
+    if (force || now - lastBoil > 160) {
+      lastBoil = now;
+      for (const s of stalls.values()) {
+        if (s.walking || s.fig.hidden) continue;
+        s.fig.boil();
+        if (!s.posed) s.fig.pose = { ...POSES.stand, lA1: -12 + Math.sin(t * 1.5 + s.fig.look.name.length) * 3 };
+        placeFigure(s.fig);
+      }
+      if (you) {
+        you.boil();
+        placeFigure(you);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Weather
+
+  function resetWeather() {
+    weather.textContent = '';
+    wxParticles = [];
+    const kind = phase === 'night' && wxKind !== 'snow' && wxKind !== 'rain' && wxKind !== 'storm' ? 'none' : wxKind;
+    const n = kind === 'rain' || kind === 'storm' ? 46 : kind === 'snow' ? 40 : kind === 'dust' ? 24 : kind === 'frost' ? 14 : 0;
+    for (let i = 0; i < n; i++) {
+      const x = ((i * 97.3) % 100) / 100 * W;
+      const y = ((i * 57.7) % 100) / 100 * H;
+      let p;
+      if (kind === 'rain' || kind === 'storm') p = el('path', { class: 'rain', d: `M0 0l${f1(-H * 0.012)} ${f1(H * 0.05)}` }, weather);
+      else if (kind === 'snow') p = el('circle', { class: 'snowflake', r: f1(1.2 + (i % 3)) }, weather);
+      else if (kind === 'dust') p = el('circle', { class: 'dust', r: f1(1 + (i % 2)) }, weather);
+      else p = el('path', { class: 'sparkle', d: 'M-3 0h6M0 -3v6' }, weather);
+      wxParticles.push({ p, x, y, v: 0.6 + (i % 5) * 0.15 });
+    }
+    const hz = { dust: ['#d89a4a', 0.18], storm: ['#3c4654', 0.18], rain: ['#56657a', 0.1], frost: ['#ffffff', 0.12], snow: ['#ffffff', 0.08], cold: ['#6b7a99', 0.1], cloud: ['#8a8f99', 0.06] }[wxKind];
+    if (phase === 'night') {
+      haze.setAttribute('fill', '#141833');
+      haze.setAttribute('opacity', '0.28');
+    } else if (hz) {
+      haze.setAttribute('fill', hz[0]);
+      haze.setAttribute('opacity', String(hz[1]));
+    } else haze.setAttribute('opacity', '0');
+    clouds.style.opacity = ['cloud', 'storm', 'rain', 'snow', 'cold'].includes(wxKind) ? '1' : wxKind === 'clear' ? '0.5' : '0.3';
+    svg.dataset.sky = wxKind;
+  }
+
+  function stepWeather(t) {
+    for (const w of wxParticles) {
+      let x;
+      let y;
+      if (w.p.classList.contains('rain')) {
+        y = (w.y + t * H * 0.9 * w.v) % (H * 1.05);
+        x = (w.x - y * 0.25 + W) % W;
+      } else if (w.p.classList.contains('snowflake')) {
+        y = (w.y + t * H * 0.06 * w.v) % H;
+        x = (w.x + Math.sin(t + w.v * 9) * 12 + W) % W;
+      } else if (w.p.classList.contains('dust')) {
+        x = (w.x + t * W * 0.05 * w.v) % W;
+        y = w.y * 0.5 + H * 0.35 + Math.sin(t * 2 + w.v * 7) * 6;
+      } else {
+        x = w.x;
+        y = w.y * 0.6;
+        w.p.style.opacity = String(0.3 + 0.7 * Math.abs(Math.sin(t * 1.5 + w.v * 5)));
+      }
+      w.p.setAttribute('transform', `translate(${f1(x)} ${f1(y)})`);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Public API
+
+  const api = {
+    layout,
+    /** Sync stalls with the traders (names, goods, faces, bankrupt). */
+    setTraders(list) {
+      const before = traders.map((t) => t.id).join();
+      traders = list;
+      if (before !== list.map((t) => t.id).join()) {
+        for (const [id, s] of stalls) if (!list.some((t) => t.id === id)) stalls.delete(id);
+        visitorsAt = new Map();
+      }
+      rebuildStalls();
+    },
+    /** Phase and weather. look: sky key; moodName: 'good' | 'calm' | 'tense'. */
+    setTime(nextPhase, look, moodName) {
+      const changed = nextPhase !== phase || look !== skyLook || moodName !== mood;
+      phase = nextPhase;
+      skyLook = SKIES[look] ? look : 'clear';
+      mood = moodName;
+      wxKind = look;
+      const cur = [stopTop.getAttribute('stop-color'), stopBot.getAttribute('stop-color')];
+      skyFrom = cur;
+      skyTo = phase === 'night' ? NIGHT : SKIES[skyLook][phase === 'dawn' ? 'dawn' : 'day'];
+      skyK = changed ? 0 : 1;
+      if (phase === 'dawn') {
+        sunTarget = Math.PI - 0.32;
+        moonTarget = -0.5;
+      } else if (phase === 'day') {
+        sunTarget = Math.PI / 2 + 0.15;
+        moonTarget = -0.5;
+      } else {
+        sunTarget = -0.35;
+        moonTarget = Math.PI - 0.6;
+      }
+      if (moonA < 0 && phase === 'night') moonA = Math.PI + 0.3; // rise from the left
+      if (phase === 'dawn' && sunA < 0.5) sunA = Math.PI + 0.3; // a new sun from the left
+      svg.classList.toggle('tense', mood === 'tense');
+      svg.classList.toggle('night', phase === 'night');
+      resetWeather();
+      kick();
+    },
+    /** Visitors walk from their stalls to the front. */
+    async visit(ids) {
+      const jobs = [];
+      ids.forEach((id, i) => {
+        const s = stalls.get(id);
+        if (!s || visitorsAt.has(id)) return;
+        visitorsAt.set(id, i);
+        const to = visitorSpot(i);
+        jobs.push(
+          new Promise((r) => setTimeout(r, i * 350)).then(() => (visitorsAt.has(id) ? walk(s, homeWorld(s), to, 1500) : false)).then((done) => {
+            if (!done) return;
+            s.fig.facing = to.x < W / 2 ? 1 : -1;
+            s.fig.pose = { ...POSES.offer };
+            s.posed = true;
+            placeFigure(s.fig);
+          }),
+        );
+      });
+      await Promise.all(jobs);
+    },
+    /** Everyone at the front walks home (or off, if bankrupt). */
+    async goHome() {
+      const jobs = [];
+      for (const [id] of visitorsAt) {
+        const s = stalls.get(id);
+        if (!s) continue;
+        s.posed = false;
+        if (s.fig.el.parentNode !== frontLayer) continue; // never left home
+        const from = { x: s.fig.x, y: s.fig.y, scale: s.fig.scale };
+        jobs.push(
+          walk(s, from, homeWorld(s), 1300).then((done) => {
+            if (!done) return;
+            s.figSlot.appendChild(s.fig.el);
+            s.fig.x = 0;
+            s.fig.y = -s.h * 0.2;
+            s.fig.scale = s.figScale;
+            s.fig.facing = s.x < W / 2 ? 1 : -1;
+            placeFigure(s.fig);
+          }),
+        );
+      }
+      visitorsAt = new Map();
+      await Promise.all(jobs);
+    },
+    /** A visitor reacts to your answer. */
+    react(id, how) {
+      const s = stalls.get(id);
+      if (!s) return;
+      s.posed = true;
+      s.fig.pose = { ...(how === 'fair' ? POSES.wave : how === 'cheat' ? POSES.point : POSES.shrug) };
+      placeFigure(s.fig);
+      if (you) {
+        you.pose = how === 'no' ? { ...POSES.shrug } : { ...POSES.offer };
+        placeFigure(you);
+        setTimeout(() => {
+          you.pose = { ...POSES.stand };
+          placeFigure(you);
+        }, 700);
+      }
+    },
+    /** Show a rival's face (trust) */
+    setMood(id, trust) {
+      const s = stalls.get(id);
+      if (s) {
+        s.fig.mood = trust;
+        placeFigure(s.fig);
+      }
+    },
+    youPose(name) {
+      if (!you) return;
+      you.pose = { ...POSES[name] };
+      placeFigure(you);
+    },
+    /** Bankrupt: pack up the stall and walk off the nearest edge. */
+    async packUp(id) {
+      const s = stalls.get(id);
+      if (!s) return;
+      s.leaving = true;
+      const t = traders.find((x) => x.id === id);
+      s.fig.pose = { ...POSES.slump };
+      placeFigure(s.fig);
+      await new Promise((r) => setTimeout(r, reduce ? 0 : 500));
+      s.fig.carry = true;
+      if (s.counter) s.counter.innerHTML = '';
+      const back = s.group.firstChild;
+      stallSvg(back, s.w, s.h, t?.color || '#888', t?.name || '', [], true);
+      const from = { x: s.x, y: s.y - s.h * 0.2, scale: s.figScale };
+      const to = { x: s.x < W / 2 ? -60 : W + 60, y: from.y + 8, scale: s.figScale };
+      await walk(s, from, to, 2600, { carry: true });
+      s.walking = false;
+      s.fig.hidden = true;
+      s.fig.carry = false;
+      s.leaving = false;
+      placeFigure(s.fig);
+    },
+    cheer(on) {
+      if (!you) return;
+      you.pose = on ? { ...POSES.cheer } : { ...POSES.stand };
+      placeFigure(you);
+    },
+    /** Speech bubble over a figure (short text, plain). */
+    say(id, text, ms = 1600) {
+      const s = id === 0 ? null : stalls.get(id);
+      const f = id === 0 ? you : s?.fig;
+      if (!f) return;
+      const g = el('g', { class: 'bubble' }, bubbles);
+      // world position of the head
+      let x = f.x;
+      let y = f.y;
+      if (id === 0) {
+        x = youStall.x + f.x;
+        y = youStall.y + f.y;
+      } else if (!visitorsAt.has(id) && !s.walking) {
+        x = s.x;
+        y = s.y + f.y;
+      }
+      y -= 120 * f.scale;
+      const fs = Math.max(13, Math.min(20, H * 0.045));
+      const w = text.length * fs * 0.5 + 16;
+      x = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, x));
+      y = Math.max(fs + 6, y);
+      g.innerHTML = `<path class="bubble-bg" d="M${f1(x - w / 2)} ${f1(y - fs - 4)}h${f1(w)}v${f1(fs + 12)}h${f1(-w / 2 + 6)}l-6 8l-2 -8h${f1(-w / 2 + 2)}z"/><text x="${f1(x)}" y="${f1(y + 2)}" font-size="${f1(fs)}">${text}</text>`;
+      setTimeout(() => g.remove(), ms);
+    },
+    clearBubbles() {
+      bubbles.textContent = '';
+    },
+    get size() {
+      return { W, H };
+    },
+    setReducedMotion(v) {
+      reduce = v;
+    },
+    kick,
+  };
+  t0 = performance.now();
+  document.addEventListener('visibilitychange', kick);
+  return api;
+}

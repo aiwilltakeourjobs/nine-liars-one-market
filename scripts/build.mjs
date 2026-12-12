@@ -91,6 +91,9 @@ function scan(files) {
   for (const f of files) {
     const ext = path.extname(f.rel).toLowerCase();
     if (!TEXT_EXT.has(ext)) continue;
+    // License texts that must ship unmodified next to their asset (e.g. a font's OFL.txt)
+    // contain URLs as plain text; nothing loads them, so they are not scanned.
+    if (/(^|\/)(OFL|LICEN[CS]E)[^/]*\.txt$/i.test(f.rel)) continue;
     const text = stripComments(fs.readFileSync(f.abs, 'utf8'), ext);
 
     for (const m of text.matchAll(URL_RE)) {
