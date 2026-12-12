@@ -6,6 +6,7 @@
 import {
   player, offerValue, answer, canCheat, buy, sell, askOf, feeThisWeek, forecastMult, aliveRivals, callRival,
   inspect, inspectCost, maxBuy, maxSell, COINS, cheatOptions, shortOdds, refundOdds, confront, rulesOf, netWorth,
+  purchase, shopWhyNot, shopCost, typeOdds,
 } from '../../src/core/engine.js';
 import { GOODS, BAL } from '../../src/core/data.js';
 
@@ -119,8 +120,8 @@ function laterCost(st, o, opt, opts) {
   const risk = opt.risk;
   let heat;
   if (opt.method === 'iou') heat = BAL.heatIou + risk;
-  else if (opt.method === 'water') heat = BAL.heatCheat + risk * BAL.heatCaught;
-  else heat = (1 - risk) * BAL.heatCheat + risk * BAL.heatCaught;
+  else if (opt.method === 'water') heat = BAL.heatCheat + risk * BAL.waterHeat;
+  else heat = (1 - risk) * (opt.method === 'light' ? BAL.heatLight : BAL.heatCheat) + risk * BAL.heatCaught;
   let cost = heat * (opts.heatK ?? 0.6) * fee * future;
   // Pay-you-later burns the relationship for good; a catch dents it.
   if (opt.method === 'iou') cost += (opts.relK ?? 1.5) * fee * future;
@@ -152,6 +153,11 @@ function judge(st, o, opts) {
   const t = st.traders[o.rival];
   const p = player(st);
   if (!canCover(st, o)) return answer(st, o.id, 'no');
+  if (o.kind === 'tip') {
+    // Only worth it about a rival you can't read yet.
+    const unsure = Math.max(...Object.values(typeOdds(st, st.traders[o.target]))) < 0.6;
+    return answer(st, o.id, opts.tips && unsure && player(st).cash > feeThisWeek(st) * 4 ? 'fair' : 'no');
+  }
   const v = offerValue(st, o);
   let pShort = shortOdds(st, t, o);
   const loss = o.later ? 1 : 0.45; // share of their side a cheat of theirs takes
@@ -182,7 +188,18 @@ function confrontAll(st) {
   }
 }
 
+/** Spend spare coins: a bigger cart and a hired counter early, the town crier when talk gets bad. */
+function shop(st, buy = ['counter', 'cart', 'crier']) {
+  const p = player(st);
+  const spare = () => p.cash - feeThisWeek(st, st.week + 1) * 3 - 10;
+  const left = rulesOf(st).weeks - st.week;
+  // Only with real spare cash: twice the price left over after the coming fees.
+  for (const what of ['counter', 'cart']) if (buy.includes(what) && st.week > 4 && left > 12 && !shopWhyNot(st, what) && spare() > shopCost(st, what) * 2) purchase(st, what);
+  if (buy.includes('crier') && st.heat >= 3 && !shopWhyNot(st, 'crier') && spare() > shopCost(st, 'crier') * 1.5) purchase(st, 'crier');
+}
+
 function smartWeek(st, opts) {
+  if (opts.shop) shop(st, opts.buy);
   for (const o of st.offers) judge(st, o, opts);
   if (opts.market !== false) {
     sellSpikes(st);
@@ -246,6 +263,12 @@ export const BOTS = {
   smartNoMarket: withNight((st) => smartWeek(st, { cheat: true, inspect: true, market: false })),
   /** smart that never confronts (what confronting is worth). */
   smartMeek: (st) => smartWeek(st, { cheat: true, inspect: true }),
+  /** smart that also spends coins (cart, counter, crier) and buys tips. */
+  smartShop: withNight((st) => smartWeek(st, { cheat: true, inspect: true, shop: true, tips: true })),
+  shopCounter: withNight((st) => smartWeek(st, { cheat: true, inspect: true, shop: true, buy: ['counter'] })),
+  shopCart: withNight((st) => smartWeek(st, { cheat: true, inspect: true, shop: true, buy: ['cart'] })),
+  shopCrier: withNight((st) => smartWeek(st, { cheat: true, inspect: true, shop: true, buy: ['crier'] })),
+  shopTips: withNight((st) => smartWeek(st, { cheat: true, inspect: true, tips: true })),
   /** A greedy liar: cheats at Medium risk, ignores its reputation. */
   greedy: withNight((st) => smartWeek(st, { cheat: true, inspect: true, maxRisk: 0.6, margin: 0, heatK: 0, relK: 0, maxHeat: 99 })),
   /** smart allowed only one method (how each method does on its own). */

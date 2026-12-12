@@ -7,10 +7,10 @@
 import cg from '@cg';
 import { GAME_ID } from './config.js';
 import * as E from './core/engine.js';
-import { levelRules, BEATS } from './core/data.js';
+import { levelRules, BEATS, TYPES } from './core/data.js';
 import { createScene } from './ui/scene.js';
 import * as Desk from './ui/desk.js';
-import { ledgerLines, dateLine, headline, weekShort } from './ui/text.js';
+import { ledgerLines, dateLine, headline, weekShort, traitText } from './ui/text.js';
 import { createAudio } from './audio.js';
 import { SPEAKER_ON, SPEAKER_OFF } from './ui/icons.js';
 
@@ -87,11 +87,11 @@ function saveProg() {
   cg.save('progress', prog);
 }
 function saveGame() {
-  if (st && !st.result) cg.save('save', { v: 3, state: st });
+  if (st && !st.result) cg.save('save', { v: E.SAVE_VERSION, state: st });
 }
 function loadGame() {
   const s = cg.load('save', null);
-  if (!s || s.v !== 3 || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
+  if (!s || s.v !== E.SAVE_VERSION || !s.state || s.state.v !== E.SAVE_VERSION || !Array.isArray(s.state.traders)) return null;
   if (s.state.result || s.state.phase === 'setup') return null;
   return s;
 }
@@ -159,7 +159,10 @@ function startGame() {
   const rules = levelRules(level);
   if (ui.picked.length !== rules.pick) return;
   const bonus = Desk.startBonus(prog, level);
-  st = E.newGame({ level, picks: ui.picked.slice(), seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0, bonus });
+  st = E.newGame({ level, picks: ui.picked.slice(), seed: (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0, bonus, avoidNames: prog.lastNames || [] });
+  // Next level gets a fresh cast (names don't come back with a different personality).
+  prog.lastNames = st.traders.filter((t) => !t.isPlayer).map((t) => t.name);
+  saveProg();
   enterGame();
   scene.snap(); // a fresh market starts at dawn, never mid-fade from the last screen
   toDawn();
@@ -174,9 +177,11 @@ function enterGame() {
   ui.tagging = null;
   ui.callMsg = null;
   ui.sawMarket = false;
+  ui.needChoice = false;
   closeOverlay();
   $('app').classList.remove('booting', 'menu');
   relayout();
+  scene.podium(false); // last level's rosette doesn't follow you
   scene.setTraders(st.traders);
   cg.gameplayStart();
   cg.setContext({ level: st.level, week: st.week });
@@ -255,13 +260,18 @@ function syncScene() {
   audio.setBed(night ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
 }
 
-function banner(text, ms = 1800) {
+function banner(text, ms = 1800, shake = false) {
   const b = $('banner');
   b.textContent = text;
   b.classList.toggle('caught', text === 'Caught!');
+  b.classList.toggle('shake', shake);
   b.classList.add('on');
+  $('scene').classList.add('bannered'); // clouds step aside while the banner is up
   clearTimeout(banner.t);
-  banner.t = setTimeout(() => b.classList.remove('on'), ms);
+  banner.t = setTimeout(() => {
+    b.classList.remove('on');
+    $('scene').classList.remove('bannered');
+  }, ms);
 }
 
 function toast(text, ms = 2400) {
@@ -340,10 +350,11 @@ function finishNight() {
   if (caught && !busts.length && !E.player(st).bankrupt) {
     banner('Caught!', 2200);
   } else if (busts.length) {
-    banner(busts.length === 1 ? `${st.traders[busts[0].rival].name} packed up!` : `${busts.length} stalls packed up!`, 2400);
+    const honest = busts.find((b) => b.honest);
+    banner(honest ? `${st.traders[honest.rival].name}, the honest one, is gone` : busts.length === 1 ? `${st.traders[busts[0].rival].name} packed up!` : `${busts.length} stalls packed up!`, honest ? 3000 : 2400);
     busts.forEach((b, i) => setTimeout(() => scene.packUp(b.rival), 600 + i * 400));
   } else if (E.player(st).bankrupt) {
-    banner('Your stall is closed', 2400);
+    banner('Your stall is closed', 2400, true);
   } else {
     banner('Night falls');
   }
@@ -374,6 +385,16 @@ async function nextWeek() {
 
 async function next() {
   if (ui.busy || ui.modal || ui.screen !== 'game' || !st || st.pendingBust) return;
+  // A cheat came out tonight: decide what to do about it first.
+  if (st.phase === 'night' && !st.result && st.grievances.some((g) => !g.done && !st.traders[g.rival].bankrupt)) {
+    ui.needChoice = true;
+    ui.tab = 'today';
+    renderAll();
+    $('page').querySelector('.card.confront:not(.done)')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    toast('Decide about the cheat first: demand, spread the word, cut off, or let it go.');
+    return;
+  }
+  ui.needChoice = false;
   ui.busy = true;
   try {
     if (st.phase === 'dawn') await toDay();
@@ -424,11 +445,12 @@ function renderPage() {
   const keep = same ? page.scrollTop : 0;
   // Offer cards never shrink while you're answering: what's under your pointer stays put.
   const tall = {};
-  if (same) for (const c of page.querySelectorAll('[data-offer]')) tall[c.dataset.offer] = c.offsetHeight;
+  // (Decided cards are allowed to fold down to one line.)
+  if (same) for (const c of page.querySelectorAll('[data-offer]:not(.answered)')) tall[c.dataset.offer] = c.offsetHeight;
   page.innerHTML = ui.tab === 'today' ? Desk.today(st, ui) : ui.tab === 'market' ? Desk.market(st, ui) : Desk.rivalsPage(st, ui);
   for (const c of page.querySelectorAll('[data-offer]')) {
     const h = tall[c.dataset.offer];
-    if (h && c.offsetHeight < h) c.style.minHeight = `${h}px`;
+    if (h && c.offsetHeight < h && !c.classList.contains('answered')) c.style.minHeight = `${h}px`;
   }
   page.dataset.key = key;
   page.scrollTop = keep;
@@ -492,14 +514,53 @@ function onClick(e) {
       ui.tagging = null;
       renderPage();
       break;
-    case 'tag':
-      if (E.tagRival(st, id, el.dataset.type)) {
+    case 'tag': {
+      const res = E.tagRival(st, id, el.dataset.type);
+      if (res) {
+        const t = st.traders[id];
         ui.tagging = null;
-        audio.sfx('tap');
+        audio.sfx(res.ok ? 'coin' : 'tap');
+        toast(res.ok ? `Right! ${t.name} is ${TYPES[t.type].name}: +${res.reward} coins.` : `${t.name} doesn't act like that: −${res.cost} coins.`);
         saveGame();
         renderAll();
       }
       break;
+    }
+    case 'shop': {
+      const what = el.dataset.what;
+      const res = E.purchase(st, what, id);
+      if (res) {
+        audio.sfx('register');
+        if (what === 'gossip') {
+          const t = st.traders[id];
+          toast(res.trait ? traitText(t, res.trait) : `Nobody has anything new on ${t.name}.`);
+        } else toast({ forecast: 'The scout is sure now: the forecast is certain.', cart: 'Bigger cart: the market takes more of each good and pays a little better.', counter: 'You hired a counter: counting costs half and finds more.', crier: 'The crier sings your praises. People talk a little less.' }[what]);
+        if (what === 'forecast') ui.trustedNow = true;
+        saveGame();
+        renderAll();
+      }
+      break;
+    }
+    case 'pitch': {
+      const g = el.dataset.g;
+      const r = E.callRival(st, id, null, { good: g, qty: Number(el.dataset.q) || 1 });
+      const t = st.traders[id];
+      if (typeof r === 'object' && r) {
+        ui.tab = 'today';
+        ui.calling = null;
+        ui.callMsg = null;
+        saveGame();
+        renderAll();
+        scene.visit([...new Set(st.offers.map((o) => o.rival))]);
+        toast(`${t.name} comes over to name a price.`);
+      } else {
+        const why = { refuses: `${t.name} won't come.`, used: "You've used this week's call.", none: "You don't have that any more.", gone: `${t.name} is gone.` }[r] || `${t.name} can't afford it this week. Your call isn't used up.`;
+        ui.callMsg = { id, text: why };
+        toast(why);
+        renderAll();
+      }
+      break;
+    }
     case 'qty-set': {
       ui.qty[el.dataset.g] = Math.max(1, Math.min(99, Number(el.dataset.q) || 1));
       renderPage();
@@ -536,7 +597,9 @@ function onClick(e) {
       const g = E.confront(st, Number(el.dataset.g), el.dataset.how);
       if (g) {
         const t = st.traders[g.rival];
-        if (g.done === 'refund') scene.say(t.id, g.result ? 'Fine. Here.' : 'Never!', 1800);
+        if (!st.grievances.some((x) => !x.done)) ui.needChoice = false;
+        if (g.done === 'let') scene.say(t.id, 'Heh.', 1000);
+        else if (g.done === 'refund') scene.say(t.id, g.result ? 'Fine. Here.' : 'Never!', 1800);
         else if (g.done === 'shame') scene.say(t.id, 'Lies!', 1600);
         else scene.say(t.id, 'Hmph.', 1400);
         audio.sfx(g.done === 'refund' && g.result ? 'coin' : 'thump');
@@ -573,7 +636,8 @@ function onClick(e) {
     case 'buy':
     case 'sell': {
       const g = el.dataset.g;
-      const q = ui.qty[g] || 1;
+      const q = el.dataset.q ? Number(el.dataset.q) : ui.qty[g] || 1;
+      if (!(q >= 1)) break;
       const ok = act === 'buy' ? E.buy(st, g, q) : E.sell(st, g, q);
       if (ok) {
         audio.sfx(act === 'sell' ? 'register' : 'coin');

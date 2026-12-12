@@ -64,19 +64,20 @@ Offers left unanswered when you tap Next count as No (the Next button says so if
 | Method | From level | What you hand over | Who notices, and when | Caught |
 | --- | --- | --- | --- | --- |
 | **Light sack** | 1 | `min(ceil(q × 0.6), q − 1)` of q | Tonight, at their *count* sense | Half pay for what arrived, trust −1 |
-| **Watered down** | 2 | The full count, but 40% (at least 1) are duds | **Next week**, at 0.8 × their *nose* | Repay the duds × 1.5 in coins, trust −2 |
+| **Watered down** | 2 | The full count, but 35% (at least 1) are duds | **Any of the next 3 weeks**, each week at 0.32 × their *nose* | Repay the duds × 1.75 in coins, trust −2, a bigger reputation hit (+2.5) |
 | **Switcheroo** | 3 | The same count of your cheapest good worth ≤ 75% of the promised one | Tonight, at their *eye* | Half pay for the value that arrived, trust −1 |
 | **Pay you later** | 4 | Nothing ("I'll pay next week") | **Always**, next week. They come to collect at their *chase* rate | Trust −3 either way; collected = pay 1.5 × the value |
 
-- Each type has its own senses (count, nose, eye, chase), so the right method depends on who you're cheating. The odds also scale with their mood (friendly rivals look less), the size of a light sack, and your reputation.
-- Every method's button shows the risk worked out from what you can see, plus coins kept if it works and coins lost if caught. In level 1 there's one method, so the Cheat button acts straight away. From level 2, Cheat ▾ opens a chooser.
+- Each type has its own senses (count, nose, eye, chase), so the right method depends on who you're cheating. The odds also scale with their mood (friendly rivals look less), the size of a light sack, your reputation, a recent catch (the lane is **watching** you for 3 weeks: ×1.25), how often you've cheated this rival before (+8% each, up to +70%), and being the clear leader (×1.15).
+- Every method's button shows the risk as a **band with a rough range** (Low: under 25%, Medium: 25–50%, High: over 50%), worked out from what you can see, plus coins kept and coins lost if caught. Exact odds appear only once you've named the rival's type correctly. In level 1 there's one method, so the Cheat button acts straight away and shows keep / risk / caught. From level 2, Cheat ▾ opens a chooser.
+- Each has a niche: a light sack is small and quick (half the reputation trace, settled tonight); duds are quiet but hang over you for 3 weeks; a switcheroo pays the most per use; pay-you-later is the rare big score.
 - In the last week, anything still due comes out the same night (no free debts at year end).
 
 ### Rivals cheat you the same ways
-- A rival who means to cheat picks their favourite method (Shark: switcheroo; Sniffer and Hoarder: duds; Dice: debts), or another the level allows.
+- A rival who means to cheat picks their favourite method (Shark: switcheroo; Sniffer and Hoarder: duds; Dice: debts), or another the level allows. The Shark deals fair with you 1 time in 5, so a shifty Shark isn't a sure thing (between rivals it always bites).
 - From level 4, some coin offers are on **credit** ("pays next week", +15%). A cheat on credit never pays.
-- **Tells:** some types look shifty (👀) when they mean to cheat, and nervous types look shifty anyway. The card shows "They might cheat you: Low ~12%", worked out from your record with them and the tell.
-- **Count their goods** finds a light sack or a switch every time, and duds 60% of the time. It can't check credit.
+- **Tells:** some types look shifty (👀) when they mean to cheat, and nervous types look shifty anyway. The card shows "They might cheat you: Low under 25%", worked out from your record with them, the tell, and anything you've heard about them (tips and gossip rule types in or out). A shifty look with a clean record reads "fidgety, but their record is clean"; a cheat in the last 6 weeks shows "✗ cheated you lately".
+- **Count their goods** costs `max(3, 0.55 × fee)` and is a gamble: it finds a light sack or a switch 90% of the time and duds 50%. A hired counter halves the cost and adds 15%. It can't check credit.
 
 ### Confronting (night)
 Each cheat of theirs that comes out gives you one choice that night:
@@ -84,11 +85,42 @@ Each cheat of theirs that comes out gives you one choice that night:
 - **Spread the word:** their town trade drops to 30% for 4 weeks, and every other rival treats them as a cheat.
 - **Cut them off:** they don't visit and won't answer calls for 6 weeks.
 
+### Confronting needs a choice
+"Next week" waits until every cheat that came out tonight has an answer; **Let it go** is a button of its own.
+
 ### Reputation
-- A number from 0 to 10, shown as Spotless, Clean, Talked about, Shady or Notorious.
-- It rises: +0.4 for a cheat nobody caught, +2 when caught (+1 more with a Gossip), +2 for an unpaid debt.
-- It falls: −0.25 per fair deal, −0.3 per week, −0.5 when you spread the word about a real cheat.
-- Each point makes every rival 7% likelier to notice and 1.5% less generous.
+- A number from 0 to 10, shown as Spotless, Clean, Talked about, Shady or Notorious, with an icon in the HUD (and 👁 while the lane is watching you).
+- It rises: +0.5 for a cheat nobody caught (+0.3 for a light sack), +2.5 when caught (+1 more with a Gossip), +2.5 for duds found, +2.5 for an unpaid debt.
+- It falls slowly: −0.15 per fair deal, −0.2 per week, −0.5 when you spread the word about a real cheat, −3 when you pay the town crier.
+- Each point makes every rival 7% likelier to notice and 1.5% less generous. A drop to Talked about or worse gets its own red line at night, with an ink shake.
+
+### The late game: rubber band and shake-ups
+- **Guild levy:** at night every stall pays `2% × (worth − 1.8 × its starting worth)` on top of the fee, so a big lead costs a little each week (shown as "+N" on the HUD fee).
+- **The leader is watched:** 10%+ ahead of every rival, you're counted ×1.15 closer.
+- **Spikes are capped:** one event can push a price to at most 2.6× normal, and rivals sell into spikes too.
+- **Shake-up:** at 60% of a long level (26+ weeks), announced a week ahead: a newcomer takes an empty stall (with half the median rival's worth), or the guild audits every stall (10% of cash, 20% for a Talked-about name or worse), or the leader's biggest holding crashes to half price for two weeks.
+
+### Things to spend on
+| Buy | Cost | What it does |
+| --- | --- | --- |
+| A bigger cart | 20 + 2 × fee | Market takes 50% more of each good and pays 90% of price instead of 85%, rest of the level |
+| Hire a counter | 25 + 3 × fee | Counting costs half and finds 15% more, rest of the level |
+| Pay the town crier | 10 + 2 × fee | Reputation −3, once every 4 weeks |
+| Gossip about a rival | 4 + fee | One true thing about them (once a week) |
+| The scout's forecast | 8 + 2 × fee | Next week's forecast is certain (or watch an ad) |
+
+### Offers have variety
+- A rival never offers the same pair of goods twice in a row.
+- One-offs: **bulk orders** (twice the size, a little more generous), **a loan plea** from a rival short of the fee (lend now, +25% back in 3 weeks, if they mean to pay), **a tip for sale** about another rival.
+- **Pitch your own goods:** "Call a rival over" can also offer them up to 8 of your goods; they name a coin price (more for goods they want), which still might be crooked.
+
+### The Honest gets a role
+Folk like an honest trader (+30% town trade), and between rivals the Honest walks away (90%) from anyone it has caught cheating it, so it no longer bleeds to Sharks. After 3 straight deals with you (and no cheat on them), the Honest becomes your **partner**: more visits and better offers. If they go bust anyway, the night says so in a big line and a banner.
+
+### Forecast you can check
+- The forecast shows "Right 7 of 8 this level" beside its "90% sure".
+- Its prices are what everything together points to (calendar and event), one line per good.
+- When it's wrong about an event, a weak whiff of it still blows through (35% of the push), and the next dawn says "Last week's forecast was wrong".
 
 ### The night report
 - Your deals settle first, with **CAUGHT!** lines in large red.
@@ -96,14 +128,15 @@ Each cheat of theirs that comes out gives you one choice that night:
 - Then **Seen in the lane tonight:** one or two cheats between rivals that you witnessed (who, how, and whether the victim noticed), with speech bubbles in the scene.
 
 ### Rival names
-- Three pools are dealt evenly: crime/western-style first names, sitcom-style first names and dino nicknames. A 9-rival market gets 3 of each.
+- At most **one** sitcom-style name per market (70% of markets get one), so no recognisable cluster. The rest come round robin from the crime/western-style names, the dino nicknames and neutral first names (Mabel, Otis, Hazel, Felix, Nora, Gus, Ivy).
+- The next level's cast avoids the last level's names while others are left.
 - First names only, never surnames, quotes, outfits or props that copy anyone. Looks (prop and colour) are dealt separately.
 - Each rival has a one-line original intro, shown on their first offer and their rival card.
 - Long names are squeezed to fit the stall sign.
 
 ### Trust (−3 to +3, start 0)
-- A deal they think was fair: +1. A caught cheat: −1. Shown as **mood** (a face badge on their awning and a "Mood: Friendly" pill), never as honesty. Their **record** with you (✓ fair, ✗ shorted you, ! caught your cheat) sits next to it on every card, so a friendly face beside ✗✗✗ is never hidden.
-- **Guess their type** on the Rivals tab. The guess is checked after 3 more deals with them (or when they go bust): right pays `10 + 1.5 × fee` coins and makes their risk exact; wrong clears it and locks guessing that rival for 3 weeks.
+- A deal they think was fair: +1. A caught cheat: −1. Warmth above +1 fades by 1 after 5 weeks without a deal. Shown as **mood** (a face badge on their awning and a "Mood: Friendly" pill), never as honesty. Their **record** with you (✓ fair, ✗ shorted you, ! caught your cheat) sits next to it on every card, and a red ✗ badge sits beside the face on their stall after they cheat you, so a smiling cheat reads as friendly but crooked.
+- **Guess their type** on the Rivals tab. Settled on the spot: right pays `10 + 1.5 × fee` (60% of that before you've dealt with them twice) and makes their odds exact; wrong costs `3 + 0.5 × fee` and locks guessing that rival for 3 weeks. Two rivals can share a type. No guessing in the last week.
 - Trust −1: they visit half as often. Trust −2 or lower: they stop coming, unless they mean to cheat you (a Shark, a Dice, a grudge-holding Stonewall), and they won't answer calls.
 - Forgiving types (Honest, Echo, Softie, Dice, Whale, Hoarder, Panic Seller, Gossip) warm back up by 1 every 4 weeks. Stonewall and Sniffer never do.
 

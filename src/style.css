@@ -969,7 +969,8 @@ small,
 .banner {
   position: absolute;
   left: 50%;
-  top: 8%;
+  /* Below the sun's arc (it crosses the top centre by day), above the stall roofs. */
+  top: 20%;
   transform: translateX(-50%) rotate(-2deg);
   font-family: var(--head);
   font-size: 1.8em;
@@ -982,9 +983,17 @@ small,
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.4s;
-  max-width: 92%;
+  /* The sun and moon ride the outer fifth of the sky: the banner stays in the middle. */
+  max-width: 60%;
+  font-size: clamp(1.1em, 4.2vmin, 1.8em);
   overflow: hidden;
   text-overflow: ellipsis;
+}
+#scene .clouds {
+  transition: opacity 0.4s;
+}
+#scene.bannered .clouds {
+  opacity: 0 !important;
 }
 .banner.on {
   opacity: 1;
@@ -996,7 +1005,7 @@ small,
 }
 .banner.caught {
   color: var(--red);
-  font-size: 2.6em;
+  font-size: clamp(1.4em, 6vmin, 2.6em);
   border-color: var(--red);
   box-shadow: 4px 5px 0 var(--red);
 }
@@ -1718,9 +1727,10 @@ small,
 #scene[data-sky='snow'] .sun {
   opacity: 0;
 }
+/* Overcast: no half-there sun (it read as a grey ghost arc behind the haze). */
 #scene[data-sky='cloud'] .sun,
 #scene[data-sky='cold'] .sun {
-  opacity: 0.45;
+  opacity: 0;
 }
 #scene:not(.night) .moon {
   opacity: 0;
@@ -2024,5 +2034,419 @@ small,
   }
   .mth small.muted {
     display: none;
+  }
+}
+
+/* ---- round 4 (tester round 2) ------------------------------------------- */
+
+/* Night ledger: big lines keep their mark clear of the text; routine lines step back. */
+.ledger li.big.bad,
+.ledger li.big.good,
+.ledger li.big.warn {
+  padding-left: 1.7em;
+}
+.ledger li.big::before {
+  left: 0.45em;
+}
+.ledger li.big.good {
+  background: rgba(76, 140, 60, 0.08);
+  border-left: 4px solid var(--green);
+}
+.ledger li.big.warn {
+  background: rgba(183, 103, 30, 0.08);
+  border-left: 4px solid #b7671e;
+}
+.ledger li.quiet {
+  font-size: 0.9em;
+  opacity: 0.75;
+}
+.ledger li.repdrop {
+  animation: inkshake 0.5s ease-out;
+}
+@keyframes inkshake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px) rotate(-0.6deg); }
+  40% { transform: translateX(4px) rotate(0.5deg); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+/* Net worth list: one line per stall at every size. */
+.standings li {
+  grid-template-columns: 1.4em 1.7em minmax(3.5em, 7em) 1fr auto;
+}
+.standings .fc {
+  display: inline-flex;
+}
+.standings .fc svg {
+  width: 1.6em;
+  height: 2em;
+}
+.standings .who {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Stamps land at once, with a punch instead of a fade. */
+.stamp {
+  opacity: 0.9;
+  animation: stamppunch 0.18s ease-out;
+}
+@keyframes stamppunch {
+  from {
+    transform: scale(1.35) rotate(-8deg);
+  }
+}
+/* Risk: a band, with its rough range in a lighter hand. */
+.rng {
+  font-weight: normal;
+  opacity: 0.85;
+}
+.tellchip.soft {
+  opacity: 0.75;
+  font-style: italic;
+}
+.act.stamps.two {
+  grid-template-columns: 1fr 1fr;
+}
+.card.offer.loan,
+.card.offer.tip {
+  border-style: dashed;
+}
+.ribbon.partner {
+  background: var(--green);
+  color: #fff;
+}
+.cb.let {
+  opacity: 0.8;
+  border-style: dashed;
+}
+.watch {
+  color: var(--red);
+  font-weight: bold;
+}
+.stat.fee b small {
+  font-size: 0.6em;
+  color: var(--red);
+  margin-left: 0.1em;
+}
+.sure .muted {
+  font-weight: normal;
+}
+p.miss {
+  color: #b7671e;
+  margin: 0.2em 0;
+}
+/* Paid extras sit apart from the news, clearly secondary. */
+.aside-buy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  align-items: center;
+  justify-content: flex-end;
+  margin: -0.3em 0.4em 0.8em;
+}
+.aside-buy .buyf,
+.reward.ghost {
+  font: inherit;
+  font-size: 0.85em;
+  padding: 0.25em 0.6em;
+  border: 1.5px dashed var(--ink-soft);
+  border-radius: var(--sketch);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: none;
+}
+.aside-buy .buyf:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bust-sheet .aside-buy {
+  justify-content: center;
+  margin: 0.6em 0 0;
+}
+/* Stall upgrades in the Market tab. */
+.card.upgrades ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.3em 0;
+}
+.card.upgrades li {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35em 0;
+  border-bottom: 1px dashed var(--rule);
+}
+.card.upgrades li span {
+  display: flex;
+  flex-direction: column;
+}
+.card.upgrades li small {
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+.buyup {
+  flex: 0 0 auto;
+  font: inherit;
+  min-width: 6.5em;
+  min-height: 40px;
+  border: 2px solid var(--ink);
+  border-radius: var(--sketch);
+  background: var(--paper-hi);
+  cursor: pointer;
+}
+.buyup:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.link.gossip {
+  display: block;
+  margin: 0.3em 0;
+}
+.ask.sell {
+  border-style: dashed;
+}
+/* Scene: the record badge beside the mood face. */
+#scene .recb-c {
+  fill: #fbe1dc;
+  stroke: var(--red);
+  stroke-width: 2;
+}
+#scene .recb-x {
+  stroke: var(--red);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+/* Decided offers fold to a single line on phones and tablets. */
+@media (max-aspect-ratio: 23/20), (max-width: 1100px) {
+  .card.offer.answered {
+    padding-top: 0.35em;
+    padding-bottom: 0.35em;
+  }
+  .card.offer.answered > :not(header):not(.act) {
+    display: none;
+  }
+  .card.offer.answered header .rec,
+  .card.offer.answered header .mood {
+    display: none;
+  }
+  .card.offer.answered .act.decided {
+    margin-top: 0.15em;
+  }
+  .card.offer.answered .act.decided .small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .card.offer.answered .stamp {
+    font-size: 1.1em;
+    border-width: 3px;
+  }
+}
+/* Phone sideways: keep the rank, gap and reputation line, compact. */
+@media (max-height: 460px) and (min-aspect-ratio: 23/20) {
+  .hud-date small {
+    display: block;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* The win: ink splatter. */
+.result-sheet {
+  position: relative;
+}
+.splat {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.splat i {
+  position: absolute;
+  left: calc(8% + (var(--i) * 6.3%));
+  top: -10%;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50% 40% 55% 45%;
+  background: var(--gold);
+  opacity: 0;
+  animation: splat 1.6s calc(var(--i) * 70ms) ease-out forwards;
+}
+.splat i:nth-child(3n) {
+  background: var(--red);
+}
+.splat i:nth-child(3n + 1) {
+  background: var(--green);
+}
+@keyframes splat {
+  0% { opacity: 1; transform: translateY(0) rotate(0); }
+  100% { opacity: 0; transform: translateY(32vh) rotate(260deg); }
+}
+.result-sheet .row .big {
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .splat {
+    display: none;
+  }
+  .ledger li.repdrop {
+    animation: none;
+  }
+}
+@media (max-width: 560px) {
+  .watch .wtxt {
+    display: none;
+  }
+  .hud-date small {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* Phone sideways: one offer card fits whole, buttons included. */
+@media (max-height: 460px) and (min-aspect-ratio: 23/20) {
+  .card.offer {
+    padding: 0.35em 0.6em 0.45em;
+    margin-bottom: 0.5em;
+  }
+  .card.offer .intro,
+  .card.offer header .rec {
+    display: none;
+  }
+  .card.offer header {
+    margin-bottom: 0.1em;
+  }
+  .card.offer .swap {
+    margin: 0.1em 0;
+  }
+  .card.offer .swap .side small {
+    display: none;
+  }
+  .card.offer .verdict,
+  .card.offer .sus {
+    display: inline;
+    font-size: 13px;
+    margin: 0 0.4em 0 0;
+  }
+  .card.offer .counted,
+  .card.offer .link.count {
+    display: block;
+    font-size: 13px;
+    margin: 0.1em 0;
+  }
+  .card.offer .act.stamps {
+    margin-top: 0.25em;
+  }
+  .card.offer .act.stamps .st {
+    min-height: 44px;
+    padding-top: 0.1em;
+    padding-bottom: 0.1em;
+  }
+  #page > .alert {
+    font-size: 13px;
+    margin: 0.2em 0 0.4em;
+  }
+}
+/* Tablets upright: the market gets real room, day or night. */
+@media (max-aspect-ratio: 23/20) and (min-width: 700px) and (min-height: 900px) {
+  .app {
+    grid-template-rows: 46% 1fr;
+  }
+  .app.phase-day {
+    grid-template-rows: 40% 1fr;
+  }
+}
+/* Phone upright menu: level cards scroll sideways, each with room to read. */
+@media (max-width: 560px) and (max-aspect-ratio: 23/20) {
+  .lvls {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 7.2em;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding-bottom: 0.4em;
+    -webkit-overflow-scrolling: touch;
+  }
+  .lvl {
+    scroll-snap-align: start;
+    min-height: 5em;
+  }
+}
+/* Phone upright market: three goods in view, not two. */
+@media (max-width: 560px) {
+  .mrow {
+    padding-top: 0.3em;
+    padding-bottom: 0.35em;
+    row-gap: 0.25em;
+  }
+  .mrow .mgood {
+    flex: 1 1 8em;
+  }
+  .mrow .mroom {
+    font-size: 12px;
+  }
+  .mrow .mstep {
+    gap: 0.15em;
+  }
+  .mrow .mstep .step {
+    min-width: 32px;
+    min-height: 38px;
+    padding: 0;
+  }
+  .mrow .qin {
+    width: 2.1em;
+    min-height: 38px;
+  }
+  .mrow .mbtns {
+    flex: 1 1 0;
+    gap: 0.25em;
+  }
+  .mrow .pair {
+    flex: 1 1 0;
+  }
+  .mrow .pair .buy,
+  .mrow .pair .sell,
+  .mrow .maxb {
+    min-height: 38px;
+    font-size: 13px;
+    padding: 0 0.3em;
+  }
+  .mrow .pair .buy small,
+  .mrow .pair .sell small {
+    display: none;
+  }
+  .maxb .w {
+    display: none;
+  }
+}
+/* Phone upright: the corner sound button never crowds the setup heading. */
+@media (max-width: 560px) {
+  .setup-sheet .kicker,
+  .setup-sheet h2 {
+    padding-left: 2.4em;
+    padding-right: 2.4em;
+  }
+}
+/* Caught and bankrupt: the banner lands with an ink shake. */
+.banner.caught.on,
+.banner.shake.on {
+  animation: bannershake 0.5s ease-out;
+}
+@keyframes bannershake {
+  0%, 100% { transform: translateX(-50%) rotate(-2deg); }
+  20% { transform: translateX(calc(-50% - 6px)) rotate(-3.5deg); }
+  40% { transform: translateX(calc(-50% + 5px)) rotate(-0.5deg); }
+  60% { transform: translateX(calc(-50% - 3px)) rotate(-2.5deg); }
+  80% { transform: translateX(calc(-50% + 2px)) rotate(-1.5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner.caught.on,
+  .banner.shake.on {
+    animation: none;
   }
 }

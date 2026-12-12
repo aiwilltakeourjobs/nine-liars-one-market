@@ -7,7 +7,7 @@ import * as E from '../src/core/engine.js';
 import { decide, remember, newMemory } from '../src/core/strategy.js';
 import { BAL, GOODS, TYPES, levelRules, feeFor, startUnits, calendar } from '../src/core/data.js';
 import { BOTS } from '../tools/sim/bots.mjs';
-import { NAME_POOLS } from '../src/core/data.js';
+import { NAME_POOLS, SITCOM_POOL } from '../src/core/data.js';
 import { runOne } from '../tools/balance.mjs';
 
 const seq = (arr) => {
@@ -167,6 +167,7 @@ test('offers are near fair at market prices and within your stock', () => {
   for (let seed = 1; seed < 60; seed++) {
     const st = dayWith(3, seed);
     for (const o of st.offers) {
+      if (o.kind === 'tip' || o.kind === 'loan') continue;
       const v = E.offerValue(st, o);
       assert.ok(o.give.qty >= 1 && o.want.qty >= 1);
       const p = E.player(st);
@@ -627,7 +628,7 @@ test('methods unlock one per level: light, then water, swap, pay-you-later', () 
   assert.equal(E.answer(st, o.id, 'cheat', 'water'), false, 'no duds in level 1');
 });
 
-test('watered down: full count tonight, duds come out next week (or never)', () => {
+test('watered down: full count tonight, duds can come out over the next weeks (or never)', () => {
   let caughtOnce = false;
   let safeOnce = false;
   for (let k = 0; k < 40 && !(caughtOnce && safeOnce); k++) {
@@ -640,11 +641,14 @@ test('watered down: full count tonight, duds come out next week (or never)', () 
     if (st.pendingBust || st.result) continue;
     assert.ok(!st.ledger.some((e) => e.kind === 'deal' && e.caught), 'nobody finds duds the same night');
     assert.equal(t.history.at(-1).pending, true);
-    E.startWeek(st);
-    E.openDay(st);
-    for (const x of st.offers) E.answer(st, x.id, 'no');
-    E.endDay(st);
-    const out = st.ledger.find((e) => e.kind === 'waterCaught' || e.kind === 'waterSafe');
+    let out = null;
+    for (let w = 0; w < BAL.waterWeeks && !out && !st.result && !st.pendingBust; w++) {
+      E.startWeek(st);
+      E.openDay(st);
+      for (const x of st.offers) E.answer(st, x.id, 'no');
+      E.endDay(st);
+      out = st.ledger.find((e) => e.kind === 'waterCaught' || e.kind === 'waterSafe');
+    }
     if (!out) continue;
     if (out.kind === 'waterCaught') caughtOnce = true;
     else safeOnce = true;
@@ -737,20 +741,27 @@ test('confronting: refund, spread the word, cut off; once each, at night only', 
   assert.fail('no grievance found');
 });
 
-test('names: dealt evenly from the three pools, first names only, every run shuffled', () => {
-  for (let seed = 1; seed < 30; seed++) {
+test('names: at most one sitcom name, the rest mixed, first names only, every run shuffled', () => {
+  for (let seed = 1; seed < 60; seed++) {
     const st = E.newGame({ level: 3, seed });
     const names = st.traders.slice(1).map((t) => t.name);
     assert.equal(new Set(names).size, names.length);
-    for (const pool of NAME_POOLS) {
+    const sit = names.filter((x) => NAME_POOLS[SITCOM_POOL].some((y) => y.name === x)).length;
+    assert.ok(sit <= 1, `at most one sitcom name (seed ${seed}): ${names}`);
+    for (const [i, pool] of NAME_POOLS.entries()) {
+      if (i === SITCOM_POOL) continue;
       const n = names.filter((x) => pool.some((y) => y.name === x)).length;
-      assert.equal(n, 3, `3 per pool in a 9-rival market (seed ${seed})`);
+      assert.ok(n >= 2, `pool ${i} is used (seed ${seed})`);
     }
     for (const t of st.traders.slice(1)) {
       assert.ok(!/\s/.test(t.name), 'one word');
       assert.ok(t.intro.length > 5);
     }
   }
+  // Last level's cast isn't reused while there are other names left.
+  const first = E.newGame({ level: 1, seed: 7 }).traders.slice(1).map((t) => t.name);
+  const next = E.newGame({ level: 2, seed: 8, avoidNames: first }).traders.slice(1).map((t) => t.name);
+  assert.equal(next.filter((x) => first.includes(x)).length, 0);
   const a = E.newGame({ level: 1, seed: 1 }).traders.slice(1).map((t) => `${t.name}:${t.type}`);
   const b = E.newGame({ level: 1, seed: 2 }).traders.slice(1).map((t) => `${t.name}:${t.type}`);
   assert.notDeepEqual(a, b);
@@ -777,4 +788,122 @@ test('shifty looks and the record shape the "might cheat you" odds', () => {
   o.tell = true;
   const shifty = E.shortOdds(st, t, o);
   assert.ok(shifty > calm);
+});
+
+// ---------------------------------------------------------------------------
+// Round 4 rules: late game, honest odds, spending, guesses on the spot
+
+test('guessing a type pays (or costs) on the spot, and never on the last week', () => {
+  const st = dayWith(3, 7);
+  const t = E.aliveRivals(st)[0];
+  const p = E.player(st);
+  const cash = p.cash;
+  const wrong = E.typePool(st).find((x) => x !== t.type);
+  const res = E.tagRival(st, t.id, wrong);
+  assert.equal(res.ok, false);
+  assert.equal(p.cash, cash - Math.min(cash, E.tagCost(st)));
+  assert.ok(!E.canTag(st, t), 'locked for a while after a wrong guess');
+  const u = E.aliveRivals(st)[1];
+  const before = p.cash;
+  const ok = E.tagRival(st, u.id, u.type);
+  assert.equal(ok.ok, true);
+  assert.equal(p.cash, before + ok.reward, 'shown amount is the paid amount');
+  assert.equal(ok.reward, E.tagReward(st, u));
+  st.week = E.rulesOf(st).weeks;
+  assert.ok(!E.canTag(st, E.aliveRivals(st)[2]), 'no guessing on the final week');
+});
+
+test('the guild levy only bites a big lead', () => {
+  const st = dayWith(3, 3);
+  const p = E.player(st);
+  p.worth = st.stats.startWorth;
+  assert.equal(E.levyOf(st, p), 0);
+  p.worth = st.stats.startWorth * 4;
+  assert.ok(E.levyOf(st, p) > 0);
+  assert.equal(E.feeOf(st, p), E.feeThisWeek(st) + E.levyOf(st, p));
+});
+
+test('things to spend on: each costs coins and does what it says', () => {
+  const st = dayWith(3, 5);
+  const p = E.player(st);
+  p.cash = 2000;
+  const g = st.goods[0];
+  const cap = E.marketCap(st, g);
+  assert.ok(E.purchase(st, 'cart'));
+  assert.ok(E.marketCap(st, g) > cap);
+  assert.equal(E.shopWhyNot(st, 'cart'), 'owned');
+  const cost = E.inspectCost(st);
+  assert.ok(E.purchase(st, 'counter'));
+  assert.ok(E.inspectCost(st) < cost);
+  st.heat = 5;
+  assert.ok(E.purchase(st, 'crier'));
+  assert.equal(st.heat, 5 - BAL.crierHeat);
+  assert.equal(E.shopWhyNot(st, 'crier'), 'soon');
+  const t = E.aliveRivals(st)[0];
+  const res = E.purchase(st, 'gossip', t.id);
+  assert.ok(res);
+  if (res.trait) assert.ok(t.known.includes(res.trait));
+  assert.equal(E.shopWhyNot(st, 'gossip', t.id), 'used');
+  assert.ok(p.cash < 2000);
+});
+
+test('what you hear about a rival moves the odds you see', () => {
+  for (let seed = 1; seed < 40; seed++) {
+    const st = dayWith(3, seed);
+    const t = E.aliveRivals(st).find((x) => TYPES[x.type].catch <= 0.25);
+    const o = st.offers.find((x) => x.rival === t?.id && x.kind === 'trade' && E.canMethod(st, x, 'light'));
+    if (!o) continue;
+    const before = E.riskEstimate(st, t, o, 'light');
+    t.known.push('careless');
+    assert.ok(E.riskEstimate(st, t, o, 'light') < before, 'a rival who never counts is less likely to catch you');
+    return;
+  }
+  assert.fail('no careless rival found');
+});
+
+test('cheat odds follow their record: a cheat last week raises them', () => {
+  let n = 0;
+  for (let seed = 1; seed < 200 && n < 10; seed++) {
+    const st = dayWith(3, seed);
+    for (const o of st.offers) E.answer(st, o.id, o.kind === 'trade' || o.kind === 'bulk' ? 'fair' : 'no');
+    const fresh = Object.fromEntries(st.offers.map((o) => [o.rival, E.shortOdds(st, st.traders[o.rival], { ...o, tell: false })]));
+    E.endDay(st);
+    if (st.pendingBust || st.result) continue;
+    for (const e of st.ledger.filter((x) => x.kind === 'deal' && x.short > 0)) {
+      const t = st.traders[e.rival];
+      const after = E.shortOdds(st, t, { rival: t.id, give: e.give, want: e.want, tell: false });
+      assert.ok(after > fresh[t.id], `${t.type}: ${fresh[t.id]} -> ${after}`);
+      assert.ok(after >= 0.3, 'never "Low" right after a cheat');
+      n++;
+    }
+  }
+  assert.ok(n >= 5);
+});
+
+test('forecast: keeps a record, and its text shows the combined price', () => {
+  const st = E.newGame({ level: 3, seed: 11 });
+  for (let w = 0; w < 12; w++) {
+    E.startWeek(st);
+    E.openDay(st);
+    for (const o of st.offers) E.answer(st, o.id, 'no');
+    E.endDay(st);
+    if (st.pendingBust) E.playerBust(st);
+    if (st.result) break;
+  }
+  assert.ok(st.fc.total >= 10);
+  assert.ok(st.fc.right <= st.fc.total);
+});
+
+test('one sitcom name at most, and the Shark is sometimes honest with you', () => {
+  let fair = 0;
+  let total = 0;
+  for (let seed = 1; seed < 300; seed++) {
+    const st = dayWith(3, seed);
+    for (const o of st.offers) {
+      if (st.traders[o.rival].type !== 'shark' || o.kind !== 'trade') continue;
+      total++;
+      if (o.plan === 'fair') fair++;
+    }
+  }
+  assert.ok(total > 30 && fair > 0 && fair / total < 0.4, `shark fair ${fair}/${total}`);
 });
