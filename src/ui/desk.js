@@ -52,10 +52,22 @@ export function hud(st, ui) {
     </div>
     <div class="hud-stats">
       <span class="stat"><i>Cash</i><b>${n(p.cash)}</b></span>
-      <span class="stat"><i>Worth</i><b>${n(netWorth(st, p))}</b></span>
+      <span class="stat"><i>Worth</i><b>${n(netWorth(st, p) + inTransit(st))}</b></span>
       <span class="stat fee${short ? ' short' : ''}" title="Stall fee tonight"><i>Fee${st.phase === 'night' ? ' paid' : ' tonight'}</i><b>${fee}</b></span>
     </div>
     <button class="icon snd" data-act="sound" aria-label="${ui.muted ? 'Sound off' : 'Sound on'}">${ui.muted ? SPEAKER_OFF : SPEAKER_ON}</button>`;
+}
+
+/** What you handed over today: deals settle at night, so until then count it
+ * as still yours instead of letting Worth dip after every deal. */
+function inTransit(st) {
+  if (st.phase !== 'day') return 0;
+  let v = 0;
+  for (const o of st.offers) {
+    if (!o.answer || o.answer === 'no' || !o.sent) continue;
+    v += o.want.good === COINS ? o.sent : o.sent * priceOf(st, o.want.good);
+  }
+  return Math.round(v);
 }
 
 export function tabs(st, ui) {
@@ -163,7 +175,7 @@ function dayPage(st, ui) {
   const callable = aliveRivals(st).some((t) => canCall(st, t));
   return `
     ${hint(ui, 'offer', `Fair: hand over what you promised. Cheat: hand over less and keep the rest, if they don't notice. No: send them away. You'll learn at night who was honest.`)}
-    ${short ? `${hint(ui, 'fee', `Tonight's fee is ${fee} and you have ${p.cash}. Sell something at the Market tab, or a fire sale will sell your goods at half price.`)}<p class="alert">Cash ${p.cash} &lt; fee ${fee}. Sell at the Market, or a fire sale takes goods at half price.</p>` : ''}
+    ${short ? `<p class="alert">Tonight's fee is ${fee} and you have ${p.cash} cash. Sell something at the Market, or a fire sale takes your goods at half price.</p>` : ''}
     ${offers || '<article class="card"><p>No one came by today.</p></article>'}
     <p class="callline">${st.called ? 'You have used this week\'s call.' : callable ? `Want something? <button class="link" data-act="tab" data-tab="rivals">Call a rival over</button> (one a week).` : 'Nobody will answer a call this week.'}</p>`;
 }
@@ -248,11 +260,12 @@ export function rivalsPage(st, ui) {
         .slice(-8)
         .map((h) => {
           if (h.you === 'no') return '';
-          const mark = h.caught ? '<i class="h caught" title="caught you">?</i>' : h.them === 'cheat' ? '<i class="h bad" title="shorted you">✗</i>' : '<i class="h good" title="fair">✓</i>';
+          const mark = h.caught ? '<i class="h caught" title="caught your cheat">!</i>' : h.them === 'cheat' ? '<i class="h bad" title="shorted you">✗</i>' : '<i class="h good" title="fair">✓</i>';
           return mark;
         })
         .join('');
       const notes = t.notes.map((x) => `<li><small>wk ${x.w}</small> ${esc(x.text)}</li>`).join('');
+      const heard = notes ? `<p class="small muted">Heard around town:</p><ul class="rnotes">${notes}</ul>` : '';
       const callable = canCall(st, t);
       const goods = Object.keys(t.stock).filter((g) => t.stock[g] > 0);
       const open = ui.calling === t.id;
@@ -263,7 +276,7 @@ export function rivalsPage(st, ui) {
           ${reveal ? `<span class="typecard">${esc(typeName(t))}</span>` : '<span class="typecard hidden">type hidden</span>'}</header>
         ${reveal ? `<p class="small">${esc(TYPES[t.type].blurb)}</p>` : ''}
         <p class="small">Deals with you: ${hist || '<span class="muted">none yet</span>'} ${t.bankrupt ? `· out in week ${t.outWeek}` : ''}</p>
-        ${notes ? `<ul class="rnotes">${notes}</ul>` : ''}
+        ${heard}
         ${!t.bankrupt && st.phase === 'day' ? (callable
           ? open
             ? `<div class="askfor"><p class="small">${esc(t.name)} has:</p>${goods.map((g) => `<button class="ask" data-act="call" data-id="${t.id}" data-g="${g}">${goodIcon(g)} Ask for ${GOODS[g].name} <small>(${t.stock[g]})</small></button>`).join('') || '<p class="small muted">nothing to sell</p>'}</div>`
@@ -272,7 +285,8 @@ export function rivalsPage(st, ui) {
       </article>`;
     })
     .join('');
-  return `<p class="mhead">Faces show how much each rival trusts you. Types stay hidden until a rival is out, or the year ends.</p>${cards}`;
+  return `<p class="mhead">Faces show how much each rival trusts you. Types stay hidden until a rival is out, or the year ends.</p>
+    <p class="small legend"><i class="h good">✓</i> dealt fair · <i class="h bad">✗</i> shorted you · <i class="h caught">!</i> caught your cheat</p>${cards}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -356,7 +370,7 @@ export function bustPrompt(st, adOk) {
     <div class="sheet bust-sheet">
       <h2>${b.loanDefault ? "You can't repay the Moneylender" : "You can't pay tonight's fee"}</h2>
       <p>You're ${b.short} coins short${b.loanDefault ? '' : ` of the ${b.fee}-coin fee, even after a fire sale`}.</p>
-      ${b.canLoan && adOk ? `<button class="big reward" data-act="loan">▶ Watch an ad: the Moneylender covers you <small>repay +20% within 8 weeks</small></button>` : ''}
+      ${b.canLoan && adOk ? `<button class="big reward" data-act="loan">▶ Watch an ad: the Moneylender covers you <small>repay +20% within 8 weeks</small></button>` : `<p class="small muted">${b.loanDefault ? 'The Moneylender takes what is left.' : st.lenderUsed ? 'The Moneylender only lends once a year.' : 'Ads are not available right now, so no loan tonight.'}</p>`}
       <button class="big alt" data-act="give-up">Close my stall</button>
     </div>`;
 }
