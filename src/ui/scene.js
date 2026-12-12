@@ -98,8 +98,10 @@ export function createScene(svg) {
     const perRow = twoRows ? Math.ceil(n / 2) : n;
     const margin = W * 0.04;
     const slotW = (W - margin * 2) / perRow;
-    const stallH = Math.min(slotW * 0.95, H * (twoRows ? 0.17 : 0.24));
-    const rowY = twoRows ? [H * 0.55, H * 0.69] : [H * 0.64];
+    // Two rows: the rows sit a full stall apart so the back row's counters
+    // (names and goods) stay visible above the front row's awnings.
+    const stallH = Math.min(slotW * 0.95, H * (twoRows ? 0.15 : 0.24));
+    const rowY = twoRows ? [H * 0.53, H * 0.69] : [H * 0.64];
     const youScale = Math.min(H * 0.29, W * 0.26) / 104;
     return { horizon, twoRows, perRow, margin, slotW, stallH, rowY, youScale, youY: H * 0.985 };
   }
@@ -176,8 +178,8 @@ export function createScene(svg) {
     if (closed) {
       s.push(`<path class="plot" d="M${f1(-w / 2)} 0h${f1(w)}" />`);
       s.push(`<path class="ink thin" d="M${f1(-w * 0.15)} 0v${f1(-h * 0.45)}M${f1(-w * 0.3)} ${f1(-h * 0.45)}h${f1(w * 0.3)}v${f1(-h * 0.18)}h${f1(-w * 0.3)}z" />`);
-      s.push(`<text class="stall-name gone" x="${f1(-w * 0.15)}" y="${f1(-h * 0.5)}" font-size="${f1(h * 0.13)}">gone</text>`);
-      s.push(`<text class="stall-name" x="0" y="${f1(h * 0.2)}" font-size="${f1(Math.max(11, h * 0.15))}">${name}</text>`);
+      s.push(`<text class="stall-name" x="${f1(-w * 0.15)}" y="${f1(-h * 0.5)}" font-size="${f1(h * 0.13)}">${name}</text>`);
+      s.push(`<text class="stall-name gone" x="${f1(w * 0.18)}" y="${f1(-h * 0.06)}" font-size="${f1(h * 0.12)}">gone</text>`);
       g.innerHTML = s.join('');
       return;
     }
@@ -346,15 +348,18 @@ export function createScene(svg) {
       if (s.tween) tweens.delete(s.tween);
       s.walking = true;
       const f = s.fig;
+      const target = typeof to === 'function' ? to : () => to;
+      const t0 = target();
       frontLayer.appendChild(f.el);
       f.hidden = false;
-      f.facing = to.x >= from.x ? 1 : -1;
-      const steps = Math.max(2, Math.abs(to.x - from.x) / (14 * f.scale));
+      f.facing = t0.x >= from.x ? 1 : -1;
+      const steps = Math.max(2, Math.abs(t0.x - from.x) / (14 * f.scale));
       s.tween = tween(
         reduce ? 1 : ms,
         (k) => {
           if (token !== s.walkToken) return;
           const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+          const to = target(); // the layout may change mid-walk (resize, rotation)
           f.x = from.x + (to.x - from.x) * e;
           f.y = from.y + (to.y - from.y) * e;
           f.scale = from.scale + (to.scale - from.scale) * e;
@@ -563,11 +568,11 @@ export function createScene(svg) {
         const s = stalls.get(id);
         if (!s || visitorsAt.has(id)) return;
         visitorsAt.set(id, i);
-        const to = visitorSpot(i);
+        const to = () => visitorSpot(i);
         jobs.push(
           new Promise((r) => setTimeout(r, i * 350)).then(() => (visitorsAt.has(id) ? walk(s, homeWorld(s), to, 1500) : false)).then((done) => {
             if (!done) return;
-            s.fig.facing = to.x < W / 2 ? 1 : -1;
+            s.fig.facing = to().x < W / 2 ? 1 : -1;
             s.fig.pose = { ...POSES.offer };
             s.posed = true;
             placeFigure(s.fig);
@@ -586,7 +591,7 @@ export function createScene(svg) {
         if (s.fig.el.parentNode !== frontLayer) continue; // never left home
         const from = { x: s.fig.x, y: s.fig.y, scale: s.fig.scale };
         jobs.push(
-          walk(s, from, homeWorld(s), 1300).then((done) => {
+          walk(s, from, () => homeWorld(s), 1300).then((done) => {
             if (!done) return;
             s.figSlot.appendChild(s.fig.el);
             s.fig.x = 0;

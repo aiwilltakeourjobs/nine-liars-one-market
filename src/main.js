@@ -15,7 +15,7 @@ import { createAudio } from './audio.js';
 import { SPEAKER_ON, SPEAKER_OFF } from './ui/icons.js';
 
 const $ = (id) => document.getElementById(id);
-const HINTS = ['dawn', 'offer', 'fee', 'night', 'market'];
+const HINTS = ['dawn', 'offer', 'night', 'market'];
 const SEASON_ADS = [13, 26, 39]; // midgame ad before the dawn after these weeks
 
 let st = null; // the live game (engine state)
@@ -49,12 +49,7 @@ async function boot() {
   cg.suspendAudioWhenHidden(() => audio.context);
 
   scene = createScene($('scene'));
-  const wrap = $('scene-wrap');
-  const relayout = () => {
-    const r = wrap.getBoundingClientRect();
-    scene.layout(r.width, r.height);
-  };
-  new ResizeObserver(relayout).observe(wrap);
+  new ResizeObserver(relayout).observe($('scene-wrap'));
   relayout();
 
   document.addEventListener('click', onClick);
@@ -65,6 +60,13 @@ async function boot() {
   cg.loadingStop();
   showTitle();
   devHooks();
+}
+
+/** Size the scene to its box now. The title screen hides the notebook, so the
+ * box changes size when a game starts; visitors must walk to the new spots. */
+function relayout() {
+  const r = $('scene-wrap').getBoundingClientRect();
+  if (r.width > 0 && r.height > 0) scene.layout(r.width, r.height);
 }
 
 function applyMute() {
@@ -156,6 +158,7 @@ function enterGame() {
   ui.hints = Object.fromEntries(HINTS.map((h) => [h, prog.hints[h] ? 'seen' : 'show']));
   closeOverlay();
   $('app').classList.remove('booting', 'menu');
+  relayout();
   scene.setTraders(st.traders);
   cg.gameplayStart();
   cg.setContext({ level: st.level, week: st.week });
@@ -193,6 +196,19 @@ function showResult() {
   overlay(Desk.resultScreen(st, prog));
 }
 
+/** Onboarding hints go away by themselves after the first few weeks. */
+function retireHints() {
+  let changed = false;
+  for (const h of HINTS) {
+    if (ui.hints[h] === 'show') ui.hints[h] = 'seen';
+    if (!prog.hints[h]) {
+      prog.hints[h] = 1;
+      changed = true;
+    }
+  }
+  if (changed) saveProg();
+}
+
 function showBustPrompt() {
   cg.gameplayStop();
   overlay(Desk.bustPrompt(st, cg.adsAvailable));
@@ -203,8 +219,9 @@ function showBustPrompt() {
 
 function syncScene() {
   scene.setTraders(st.traders);
-  scene.setTime(st.phase === 'day' ? 'day' : st.phase === 'night' ? 'night' : 'dawn', E.skyOf(st), E.moodOf(st));
-  audio.setBed(st.phase === 'night' ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
+  const night = st.phase === 'night' || st.phase === 'over'; // 'over': the year ended at night
+  scene.setTime(st.phase === 'day' ? 'day' : night ? 'night' : 'dawn', E.skyOf(st), E.moodOf(st));
+  audio.setBed(night ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
 }
 
 function banner(text, ms = 1800) {
@@ -225,6 +242,7 @@ function toast(text, ms = 2400) {
 
 function toDawn() {
   E.startWeek(st);
+  if (st.week > 3) retireHints();
   saveGame();
   ui.tab = 'today';
   ui.calling = null;
@@ -510,9 +528,18 @@ function onClick(e) {
     case 'start':
       startGame();
       break;
-    case 'next-level':
-      showSetup(Math.min(prog.unlocked, (st?.level || 1) + 1));
+    case 'next-level': {
+      const lvl = Math.min(prog.unlocked, (st?.level || 1) + 1);
+      if (ui.adBusy) break;
+      if (st?.result?.win && cg.adsAvailable) {
+        ui.adBusy = true;
+        cg.midgameAd({ onPause: () => {}, onResume: () => {} }).finally(() => {
+          ui.adBusy = false;
+          showSetup(lvl);
+        });
+      } else showSetup(lvl);
       break;
+    }
     case 'retry':
       showSetup(st?.level || prog.level);
       break;

@@ -53,3 +53,15 @@ test('title and setup screens', () => {
   check(Desk.setupScreen(1, ['wheat']), 'setup');
   check(Desk.setupScreen(3, []), 'setup 3');
 });
+
+test('HUD worth does not dip when you hand goods over during the day', () => {
+  const worthOf = (html) => Number(html.match(/<i>Worth<\/i><b>(-?\d+)<\/b>/)[1]);
+  for (let seed = 1; seed <= 20; seed++) {
+    const st = E.newGame({ level: 1, seed });
+    E.startWeek(st);
+    E.openDay(st);
+    const before = worthOf(Desk.hud(st, ui));
+    for (const o of st.offers) E.answer(st, o.id, 'fair');
+    assert.equal(worthOf(Desk.hud(st, ui)), before, `seed ${seed}`);
+  }
+});

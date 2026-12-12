@@ -1237,3 +1237,30 @@ small,
     font-size: 14px;
   }
 }
+
+/* QA round: keep the result stamp clear of the corner sound button; rivals legend */
+.result-sheet .bigstamp {
+  margin-top: 0.9em;
+  max-width: calc(100% - 3em);
+}
+.legend {
+  margin: -0.2em 0 0.6em;
+}
+.legend .h {
+  margin: 0 0.15em;
+}
+/* Setup: up to 10 goods. Wider sheet on landscape so they fit in two rows,
+   and the start button stays in view while the list scrolls. */
+@media (min-aspect-ratio: 5/4) {
+  .setup-sheet {
+    width: min(54em, 100%);
+  }
+  .setup-sheet .picks {
+    grid-template-columns: repeat(auto-fill, minmax(9em, 1fr));
+  }
+}
+.setup-sheet [data-act='start'] {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 -0.6em 0 0.2em var(--paper-hi);
+}
