@@ -843,13 +843,17 @@ function pitchOffer(st, t, r, sell) {
   if (qty < 1 || !GOODS[g]) return null;
   const wants = t.wanted.includes(g);
   const rate = (wants ? t.premium * 0.95 : 0.82) * (1 + 0.03 * t.trust) * (1 - BAL.heatGen * st.heat) * r.range(0.95, 1.05);
-  const coins = Math.min(Math.round(qty * priceOf(st, g) * rate), Math.max(0, t.cash - feeThisWeek(st)));
-  if (coins < 1) return null;
+  // Short of cash, they buy fewer at the same rate rather than lowball you.
+  const unit = priceOf(st, g) * rate;
+  const can = Math.max(0, t.cash - feeThisWeek(st));
+  const q = Math.min(qty, Math.floor(can / Math.max(1, unit)));
+  if (q < 1) return null;
+  const coins = Math.round(q * unit);
   const plan = decide(type.strat, t.mem, r.next);
   const tell = plan === 'cheat' ? r.chance(type.tell) : r.chance(type.fidget);
   return {
     id: ++st.offerSeq, rival: t.id, kind: 'pitch',
-    give: { good: COINS, qty: coins }, want: { good: g, qty },
+    give: { good: COINS, qty: coins }, want: { good: g, qty: q },
     plan, theirMethod: plan === 'cheat' ? 'light' : null, theirSub: null, later: false, tell, called: true, answer: null,
   };
 }
@@ -1842,6 +1846,8 @@ function rivalDeals(st, r) {
       const b = order[i + 1];
       const ma = st.pair[`${a.id},${b.id}`];
       const mb = st.pair[`${b.id},${a.id}`];
+      // The Honest usually walks away from anyone it has caught cheating it.
+      if (((a.type === 'honest' && ma.grudge) || (b.type === 'honest' && mb.grudge)) && r.chance(BAL.honestWalk)) continue;
       // Between rivals the Shark always bites (its rare fair deal is for show, to you).
       const da = decide(laneStrat(a), ma, r.next);
       const db = decide(laneStrat(b), mb, r.next);

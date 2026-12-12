@@ -193,8 +193,9 @@ function shop(st, buy = ['counter', 'cart', 'crier']) {
   const p = player(st);
   const spare = () => p.cash - feeThisWeek(st, st.week + 1) * 3 - 10;
   const left = rulesOf(st).weeks - st.week;
-  for (const what of ['counter', 'cart']) if (buy.includes(what) && left > 12 && !shopWhyNot(st, what) && spare() > shopCost(st, what)) purchase(st, what);
-  if (buy.includes('crier') && st.heat >= 3 && !shopWhyNot(st, 'crier') && spare() > shopCost(st, 'crier')) purchase(st, 'crier');
+  // Only with real spare cash: twice the price left over after the coming fees.
+  for (const what of ['counter', 'cart']) if (buy.includes(what) && st.week > 4 && left > 12 && !shopWhyNot(st, what) && spare() > shopCost(st, what) * 2) purchase(st, what);
+  if (buy.includes('crier') && st.heat >= 3 && !shopWhyNot(st, 'crier') && spare() > shopCost(st, 'crier') * 1.5) purchase(st, 'crier');
 }
 
 function smartWeek(st, opts) {

@@ -127,6 +127,7 @@ export const BAL = {
   fadeWeeks: 5,
   // The Honest: more town trade, a partner after partnerDeals fair deals with you.
   honestTown: 1.3,
+  honestWalk: 0.9, // chance the Honest refuses a rival it has caught cheating
   partnerDeals: 3,
   partnerGen: 0.08,
   // One-off offers: a bulk order, a plea for a loan, a tip for sale.
@@ -354,7 +355,7 @@ export const LEVELS = [
   {
     n: 1, title: 'First Spring', weeks: 13, rivals: 4, fixedTypes: ['honest', 'shark', 'echo', 'hoarder'],
     catalog: CATALOG_6, pick: 3, forecast: 1, eventChance: 0.2, events: EVENTS_L1, visitors: 3,
-    fee: { start: 6, step: 2, every: 2 }, spoil: 0, uniques: [], rivalBoost: 1, pdMult: 0.7, genBonus: -0.05, rivalOnly: ['herbs'],
+    fee: { start: 6, step: 2, every: 2 }, spoil: 0, uniques: [], rivalBoost: 1, pdMult: 0.7, genBonus: -0.09, rivalOnly: ['herbs'],
   },
   {
     n: 2, title: 'Spring and Summer', weeks: 26, rivals: 6, pool: ['honest', 'shark', 'echo', 'hoarder', 'stonewall', 'sniffer'],
@@ -364,7 +365,7 @@ export const LEVELS = [
   {
     n: 3, title: 'First Year', weeks: 52, rivals: 9, pool: BASE_POOL,
     catalog: CATALOG_10, pick: 5, forecast: 0.85, eventChance: 0.3, visitors: 3,
-    fee: { start: 6, step: 2, every: 4, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'],
+    fee: { start: 6, step: 2, every: 4, winter: true }, spoil: 0, uniques: ['pearl', 'saffron'], rivalBoost: 1, rivalOnly: ['herbs', 'spices', 'gold'], genBonus: -0.015,
   },
   {
     n: 4, title: 'Big Spenders', weeks: 52, rivals: 9, pool: [...BASE_POOL, 'whale', 'panic'],

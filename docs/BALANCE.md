@@ -10,6 +10,105 @@ node tools/sweep.mjs --configs 150 --n 120      # random search over the tuning 
 
 Runs use fixed seeds, and every bot plays the same seeds, so bot-to-bot differences are paired. Numbers below: **2000 runs per bot per level** (2026-12-12).
 
+## Round 4 (after tester round 2): a live late game, a reputation that bites
+
+What testers asked for:
+- **The late game was dead:** the leader ran away.
+- **Reputation never bit:** you stayed "Spotless" after 15 cheats.
+- **Cheats were lopsided:** watered down dominated and the cues were 100% reliable.
+- **The trust readout lied.**
+- **The Honest always died first.**
+
+The changes are in DESIGN.md §3. New targets:
+- In long levels, the leader at 2/3 of the season still loses a meaningful share of runs (about 20–35%).
+- Every way to cheat sees real use, and no method takes more than ~60% of the smart bot's cheats.
+- Keep round 3's shape: selective cheating beats never cheating, always-cheat collapses, the market supports.
+
+Numbers from `node tools/balance.mjs`, **2000 runs per bot per level** (2026-12-13).
+
+### Tuning
+
+| Knob | Round 3 | Round 4 | Why |
+| --- | --- | --- | --- |
+| `genShift` | −0.07 | −0.02 | Everything below makes a good player earn less; this brings wins back to about 50% |
+| Level 1 / level 3 `genBonus` | −0.05 / 0 | −0.09 / −0.015 | The surviving Honest starves the Sharks, which made these two levels too easy |
+| `clampHi` | 4× | 2.6× | No single spike wins the year |
+| Reputation trace (cheat / light sack / caught / duds found) | 0.4 / – / 2 / 2 | 0.5 / 0.3 / 2.5 / 2.5 | Every cheat leaves a mark |
+| Reputation fade (fair deal / week) | 0.25 / 0.3 | 0.15 / 0.2 | Talk dies down slowly |
+| Watched after a catch | – | ×1.25 for 3 weeks | |
+| Rival you keep cheating | – | +8% per cheat, up to +70% | |
+| Leader watched | – | ×1.15 | |
+| Guild levy | – | 2% of worth above 1.8× your start | Rubber band |
+| Duds | 40% held back, found next week at 0.8 × nose, fine ×1.5 | 35%, a chance each week for 3 weeks at 0.32 × nose, fine ×1.75 | Was the best method by far |
+| Counting | `max(2, 0.4 × fee)`, always finds light/swap | `max(3, 0.55 × fee)`, finds 90% (duds 50%) | A gamble, not a free win |
+| The Shark | always cheats | fair with you 1 time in 5 (always bites between rivals) | Cues are fallible |
+| The Honest | – | walks away from rivals it caught cheating it (90%), +30% town trade | It always died first |
+| Trust | +1 per fair deal | same, but warmth above +1 fades after 5 weeks without a deal | Not everyone ends up Friendly |
+
+An early try that made trust grow every *second* fair deal cut the smart bot's level 1 wins from 36% to 9%. Trust drives both generosity and catch odds, so that change was dropped in favour of the fade.
+
+### Results
+
+| Level | smart win / top-2 / bust | smartHonest win / bust | greedy win | cheat win | market win | smart deal share | Honest survives |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 51% / 75% / 0% | 26% / 0% | 48% | 1% | 8% | 46% | 87% (was 3%) |
+| 2 | 56% / 73% / 3% | 30% / 5% | 33% | 0% | 6% | 57% | 73% (was 2%) |
+| 3 | 50% / 64% / 13% | 23% / 25% | 9% | 0% | 1% | 57% | 57% |
+| 5 | 45% / 56% / 29% | 22% / 46% | 7% | 0% | 1% | 62% | 52% |
+| 10 | 40% / 47% / 45% | 20% / 64% | 10% | 0% | 4% | 59% | 40% |
+
+- **Selective cheating still wins clearly:** `smart` beats `smartHonest` by 20–27 points at every level.
+- **Always-cheat collapses:** 0–1% wins, ending Notorious.
+- **The reckless liar pays more than before:** `greedy` ties `smart` only in 13-week level 1. It collapses to 7–10% in full years, ending around reputation 6–8 (Shady to Notorious); in round 3 it still won 21–30%.
+- **A clean run is viable but harder:** 20–30% wins.
+- **The market is a support tool:** market-only wins 1–8%, and `smartNoMarket` 16–31%.
+- **Where the money comes from:** 46–62% of smart's profit before fees comes from rival deals, cheating included.
+
+**The late game: whoever leads at 2/3 of the season, how often do they still lose?**
+
+| Level | Leader (anyone) loses | Leader by 30%+ loses | You (smart) led and still lost | You (clean run) led and still lost |
+| --- | --- | --- | --- | --- |
+| 2 | 36% | 15% | 23% | 43% |
+| 3 | 39% | 28% | 38% | 62% |
+| 5 | 41% | 28% | 36% | 59% |
+| 10 | 37% | 25% | 36% | 51% |
+
+A lead at 2/3 is no longer final. A big lead (30%+) still loses about a quarter of the time, inside the 20–35% target. Any lead loses 36–41% of the time, a little above the target, which I'd call lively rather than random.
+
+**Each way of cheating** (smart's own picks, level 5; coins over a fair deal per use, after fines):
+
+| Method | Share of smart's cheats (L3 / L5 / L10) | Uses a year (L5) | Caught | Coins per use | `only<Method>` win (L3 / L5 / L10) |
+| --- | --- | --- | --- | --- | --- |
+| Light sack | 40% / 24% / 28% | 2.9 | 14% | +14 to +16 | 39% / 34% / 30% |
+| Watered down | 24% / 29% / 26% | 3.6 | 14–15% | +16 | 40% / 34% / 31% |
+| Switcheroo | 36% / 39% / 41% | 4.8 | 22–23% | +27 to +28 | 42% / 36% / 33% |
+| Pay you later | – / 8% / 5% | 1.0 | 18–20% | +38 | – / 37% / 27% |
+
+- No method passes 41% from level 3 on, down from round 3, where watered down did most of the work. In level 2 (two methods) the light sack takes 63%.
+- Each single-method bot wins about the same, so every way pays.
+
+**The risk shown is still honest** (coin bot, levels 3–10): Low 17–21% shown → 17–25% caught; Medium 35–40% → 35–45%; High 62–74% → 62–78%, for every method.
+
+**Things to spend on** (`smartShop` buys the cart and counter with spare cash, and the crier at reputation 3+):
+
+| Level | smartShop win vs smart |
+| --- | --- |
+| 2 | 47% vs 56% |
+| 3 | 56% vs 50% |
+| 5 | 46% vs 45% |
+| 10 | 40% vs 40% |
+
+Roughly neutral overall: they cost real coins early and pay off in long levels. Single-item tests over 200 runs were all within noise.
+
+### Known gaps (round 4)
+
+- **Counting is now a losing gamble for the bot:** `smartNoInspect` beats `smart` by 3–8 points except in level 3. A choosier counter would do better; the testers asked for counting not to be a free win.
+- **Level 10 is harsh:** smart goes bust in 45% of runs (31% in round 3). It's the top level, so I've left it.
+- **Confronting still matters little to results:** refunds succeed 0.2–0.3 times a year.
+- **Leaders lose a bit more often than the target band,** for leads under 30%.
+
+---
+
 ## Round 3: cheating is the heart of the game
 
 What the user asked for: "make it more focused on cheating". The changes:

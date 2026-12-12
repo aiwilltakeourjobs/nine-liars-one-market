@@ -260,10 +260,11 @@ function syncScene() {
   audio.setBed(night ? 'night' : E.moodOf(st) === 'tense' ? 'tense' : 'pleasant');
 }
 
-function banner(text, ms = 1800) {
+function banner(text, ms = 1800, shake = false) {
   const b = $('banner');
   b.textContent = text;
   b.classList.toggle('caught', text === 'Caught!');
+  b.classList.toggle('shake', shake);
   b.classList.add('on');
   $('scene').classList.add('bannered'); // clouds step aside while the banner is up
   clearTimeout(banner.t);
@@ -349,10 +350,11 @@ function finishNight() {
   if (caught && !busts.length && !E.player(st).bankrupt) {
     banner('Caught!', 2200);
   } else if (busts.length) {
-    banner(busts.length === 1 ? `${st.traders[busts[0].rival].name} packed up!` : `${busts.length} stalls packed up!`, 2400);
+    const honest = busts.find((b) => b.honest);
+    banner(honest ? `${st.traders[honest.rival].name}, the honest one, is gone` : busts.length === 1 ? `${st.traders[busts[0].rival].name} packed up!` : `${busts.length} stalls packed up!`, honest ? 3000 : 2400);
     busts.forEach((b, i) => setTimeout(() => scene.packUp(b.rival), 600 + i * 400));
   } else if (E.player(st).bankrupt) {
-    banner('Your stall is closed', 2400);
+    banner('Your stall is closed', 2400, true);
   } else {
     banner('Night falls');
   }

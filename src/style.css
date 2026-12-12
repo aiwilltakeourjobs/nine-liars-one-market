@@ -969,7 +969,8 @@ small,
 .banner {
   position: absolute;
   left: 50%;
-  top: 6%;
+  /* Below the sun's arc (it crosses the top centre by day), above the stall roofs. */
+  top: 20%;
   transform: translateX(-50%) rotate(-2deg);
   font-family: var(--head);
   font-size: 1.8em;
@@ -2421,5 +2422,31 @@ p.miss {
   }
   .maxb .w {
     display: none;
+  }
+}
+/* Phone upright: the corner sound button never crowds the setup heading. */
+@media (max-width: 560px) {
+  .setup-sheet .kicker,
+  .setup-sheet h2 {
+    padding-left: 2.4em;
+    padding-right: 2.4em;
+  }
+}
+/* Caught and bankrupt: the banner lands with an ink shake. */
+.banner.caught.on,
+.banner.shake.on {
+  animation: bannershake 0.5s ease-out;
+}
+@keyframes bannershake {
+  0%, 100% { transform: translateX(-50%) rotate(-2deg); }
+  20% { transform: translateX(calc(-50% - 6px)) rotate(-3.5deg); }
+  40% { transform: translateX(calc(-50% + 5px)) rotate(-0.5deg); }
+  60% { transform: translateX(calc(-50% - 3px)) rotate(-2.5deg); }
+  80% { transform: translateX(calc(-50% + 2px)) rotate(-1.5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .banner.caught.on,
+  .banner.shake.on {
+    animation: none;
   }
 }
