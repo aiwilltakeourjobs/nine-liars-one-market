@@ -64,6 +64,12 @@ defs.innerHTML = `
     <stop offset=".45" stop-color="#f4b459" stop-opacity=".45"/>
     <stop offset="1" stop-color="#f4b459" stop-opacity="0"/>
   </radialGradient>
+  <radialGradient id="lampWarm" cx=".5" cy=".5" r=".5">
+    <stop offset="0" stop-color="#ffe3a3" stop-opacity="1"/>
+    <stop offset=".35" stop-color="#ffc06a" stop-opacity=".62"/>
+    <stop offset=".7" stop-color="#f29a4a" stop-opacity=".2"/>
+    <stop offset="1" stop-color="#f29a4a" stop-opacity="0"/>
+  </radialGradient>
   <radialGradient id="smallLamp" cx=".5" cy=".5" r=".5">
     <stop offset="0" stop-color="#ffcf73" stop-opacity=".55"/>
     <stop offset="1" stop-color="#ffcf73" stop-opacity="0"/>
@@ -107,7 +113,7 @@ function inkLoop(cx, cy, rx, ry, { color = RED, width = 10, turns = 1.15, tilt =
 }
 
 /** The logo: ringed red 9 and 1 (the 1 with a base so it never reads as 7). */
-function title(cx, cy, size, { lines = 2, ink = INK, halo = PAPER_HI, shadow = GOLD, ringColor = RED, numColor = RED, rot = -3, anchor = 'middle' } = {}) {
+function title(cx, cy, size, { lines = 2, ink = INK, halo = PAPER_HI, shadow = GOLD, ringColor = RED, numColor = RED, rot = -3, anchor = 'middle', disc = false } = {}) {
   const g = el('g', {});
   const rows = lines === 2 ? [['9', 'Liars,'], ['1', 'Market']] : [['9', 'Liars,', '1', 'Market']];
   const lh = size * 1.02;
@@ -121,8 +127,14 @@ function title(cx, cy, size, { lines = 2, ink = INK, halo = PAPER_HI, shadow = G
         const r = size * 0.43;
         const ng = el('g', { transform: `translate(${f1(x + r)} ${f1(-size * 0.33)})` }, rg);
         // halo behind the ring so it reads on any background
-        el('ellipse', { cx: 0, cy: 0, rx: r * 1.02, ry: r * 1.1, fill: halo, opacity: halo === 'none' ? 0 : 0.9 }, ng);
-        inkLoop(0, 0, r * 0.98, r * 1.08, { color: ringColor, width: size * 0.075, turns: 1.12, tilt: -10, parent: ng });
+        if (disc) {
+          // Solid red disc with a cream rim: reads on dark backgrounds at thumbnail size.
+          el('ellipse', { cx: size * 0.03, cy: size * 0.04, rx: r * 1.06, ry: r * 1.14, fill: '#0b0d1c', opacity: 0.55, transform: 'rotate(-10)' }, ng);
+          el('ellipse', { cx: 0, cy: 0, rx: r * 1.04, ry: r * 1.12, fill: ringColor, stroke: PAPER_HI, 'stroke-width': size * 0.055, transform: 'rotate(-10)' }, ng);
+        } else {
+          el('ellipse', { cx: 0, cy: 0, rx: r * 1.02, ry: r * 1.1, fill: halo, opacity: halo === 'none' ? 0 : 0.9 }, ng);
+          inkLoop(0, 0, r * 0.98, r * 1.08, { color: ringColor, width: size * 0.075, turns: 1.12, tilt: -10, parent: ng });
+        }
         if (part === '9') {
           el('text', { x: 0, y: size * 0.27, 'font-size': size * 0.82, 'text-anchor': 'middle', fill: numColor }, ng).textContent = '9';
         } else {
@@ -235,16 +247,24 @@ function goodAt(good, x, y, size) {
 }
 
 /** Crossed fingers behind a back, in world space: a hand with two fingers crossed. */
-function crossedFingers(x, y, s, dir = 1, parent = svg) {
+function crossedFingers(x, y, s, dir = 1, parent = svg, { rim = null, chunky = false } = {}) {
   const g = el('g', { transform: `translate(${f1(x)} ${f1(y)}) scale(${f1(s * dir * 100) / 100} ${f1(s * 100) / 100}) rotate(-8)` }, parent);
+  const wOut = chunky ? 9.4 : 7.6;
+  const wIn = chunky ? 5 : 3.6;
+  const palm = 'M-8 0Q-8 -4 -4 -4H6Q9 -4 9 0V7Q9 12 4 12H-3Q-8 12 -8 7Z';
+  if (rim) {
+    // a warm rim of lamplight all round the hand, under the ink
+    for (const d of ['M4 -1C4 -8 -1 -13 -4 -19', 'M-3 -1C-3 -8 2 -13 5 -18']) el('path', { d, fill: 'none', stroke: rim, 'stroke-width': wOut + 5, 'stroke-linecap': 'round', opacity: 0.95 }, g);
+    el('path', { d: palm, fill: rim, stroke: rim, 'stroke-width': 7.4, 'stroke-linejoin': 'round', opacity: 0.95 }, g);
+  }
   const finger = (d) => {
-    el('path', { d, fill: 'none', stroke: INK, 'stroke-width': 7.6, 'stroke-linecap': 'round' }, g);
-    el('path', { d, fill: 'none', stroke: PAPER_HI, 'stroke-width': 3.6, 'stroke-linecap': 'round' }, g);
+    el('path', { d, fill: 'none', stroke: INK, 'stroke-width': wOut, 'stroke-linecap': 'round' }, g);
+    el('path', { d, fill: 'none', stroke: PAPER_HI, 'stroke-width': wIn, 'stroke-linecap': 'round' }, g);
   };
   finger('M4 -1C4 -8 -1 -13 -4 -19'); // middle, behind
   finger('M-3 -1C-3 -8 2 -13 5 -18'); // index, crossed over it
   // palm and folded fingers
-  el('path', { d: 'M-8 0Q-8 -4 -4 -4H6Q9 -4 9 0V7Q9 12 4 12H-3Q-8 12 -8 7Z', fill: PAPER_HI, stroke: INK, 'stroke-width': 2.4, 'stroke-linejoin': 'round' }, g);
+  el('path', { d: palm, fill: PAPER_HI, stroke: INK, 'stroke-width': 2.4, 'stroke-linejoin': 'round' }, g);
   el('path', { d: 'M-8 3H-1M3 4h5M-6 8q3 1 6 0', fill: 'none', stroke: INK, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, g);
   return g;
 }
@@ -308,9 +328,9 @@ function shape() {
 }
 
 /** Fingers crossed at the hidden hand (lh, behind the back). */
-function hiddenHand(t, k = 0.75, parent = svg) {
+function hiddenHand(t, k = 0.75, parent = svg, opts = {}) {
   const [x, y] = t.at('lh');
-  return crossedFingers(x - t.facing * t.scale * 5, y - t.scale * 3, t.scale * k, -t.facing, parent);
+  return crossedFingers(x - t.facing * t.scale * 5, y - t.scale * 3, t.scale * k, -t.facing, parent, opts);
 }
 
 // ---------------------------------------------------------------------------
@@ -446,53 +466,74 @@ function conceptC() {
   const laneY = H * 0.99;
   const nSt = wide ? 5 : 3;
   const sw = W / (nSt + 0.4);
-  const sh = wide ? H * 0.46 : square ? H * 0.42 : H * 0.3;
-  const stallBase = laneY - (wide ? H * 0.32 : square ? H * 0.3 : H * 0.28);
+  // On the small covers the stalls sit lower and fainter, clear of the two-line title.
+  const sh = wide ? H * 0.46 : square ? H * 0.3 : H * 0.22;
+  const stallBase = laneY - (wide ? H * 0.32 : square ? H * 0.24 : H * 0.26);
   for (let i = 0; i < nSt; i++) {
     const x = sw * 0.7 + i * sw;
-    stall(x, stallBase, sw * 0.86, sh, LOOKS[(i * 2) % 9].color, { dark: true });
+    const g = stall(x, stallBase, sw * 0.86, sh, LOOKS[(i * 2) % 9].color, { dark: true });
+    if (!wide) g.setAttribute('opacity', 0.55);
     el('circle', { cx: f1(x + sw * 0.4), cy: f1(stallBase - sh * 0.62), r: f1(sw * 0.16), fill: 'url(#smallLamp)' });
     el('circle', { cx: f1(x + sw * 0.4), cy: f1(stallBase - sh * 0.62), r: f1(Math.max(4, sw * 0.022)), fill: '#ffd98a' });
   }
   el('rect', { x: 0, y: stallBase, width: W, height: H, fill: '#1b1f3d' });
-  const cx = W * (wide ? 0.55 : 0.5);
   const s = wide ? H * 0.0042 : square ? H * 0.0035 : H * 0.0034;
   const liarS = s * 1.4;
-  el('ellipse', { cx: f1(cx), cy: f1(laneY - liarS * 62), rx: f1(liarS * 115), ry: f1(liarS * 100), fill: 'url(#lamp)' });
+  const ps = s * 1.2; // the trader being dealt with, a step closer than the crowd
+  // Liar left of centre, the deal partner on its right; the hidden hand points away into the dark.
+  const cx = W * (wide ? 0.44 : square ? 0.36 : 0.33);
+  const coinX = cx + liarS * 41;
+  const px = coinX + ps * 40;
+  // warm lamplight on the deal: centred between the liar's face and the coin
+  const lx = cx + liarS * 30;
+  const ly = laneY - liarS * 66;
+  el('ellipse', { cx: f1(lx), cy: f1(ly), rx: f1(liarS * 150), ry: f1(liarS * 125), fill: 'url(#lampWarm)' });
+  el('ellipse', { cx: f1(lx), cy: f1(laneY - liarS * 4), rx: f1(liarS * 85), ry: f1(liarS * 14), fill: 'url(#smallLamp)', opacity: 0.8 });
   const crowd = [];
-  const nC = wide ? 8 : 6;
+  const nC = wide ? 9 : 7;
   for (let i = 0; i < nC; i++) {
     const side = i % 2 ? 1 : -1;
     const rank = Math.floor(i / 2);
-    const x = cx + side * (liarS * 44 + rank * s * (wide ? 50 : 40));
+    const x = cx + side * (liarS * 46 + rank * s * (wide ? 48 : 40));
     const y = laneY - (rank % 2 ? s * 16 : s * 2);
+    if ((x > cx && x < px + s * 34) || x < -s * 25 || x > W + s * 25) continue;
     crowd.push({ x, y, look: CROWD[i % CROWD.length], rank });
   }
   crowd.sort((a, b) => a.y - b.y);
-  for (const c of crowd) {
-    const facing = c.x < cx ? 1 : -1;
-    const t = trader(c.look, c.x, c.y, s, { pose: 'stand', facing, mood: 0, seedN: 50 + Math.round(c.x), cls: 'shade' });
+  const eyes = (t, facing) => {
     const [hx, hy] = t.f.joints.hc;
     const g = el('g', {}, t.f.headG);
     let brows = '';
-    for (const ox of [-3.6, 3.6]) {
-      el('ellipse', { cx: f1(hx + ox + facing * 1.2), cy: f1(hy - 0.5), rx: 2.9, ry: 2.1, fill: '#fff8d6' }, g);
-      el('circle', { cx: f1(hx + ox + facing * 2.7), cy: f1(hy - 0.3), r: 1.25, fill: '#0f1122' }, g);
+    for (const ox of [-3.7, 3.7]) {
+      const ex = hx + ox + facing * 1.2;
+      el('ellipse', { cx: f1(ex), cy: f1(hy - 0.5), rx: 4.6, ry: 3.6, fill: '#fff3c4', opacity: 0.22 }, g);
+      el('ellipse', { cx: f1(ex), cy: f1(hy - 0.5), rx: 3.2, ry: 2.4, fill: '#fffdf2' }, g);
+      el('circle', { cx: f1(ex + facing * 1.5), cy: f1(hy - 0.1), r: 1.3, fill: '#0f1122' }, g);
       // narrowed lids: a dark band over the top of each eye
-      el('path', { d: `M${f1(hx + ox + facing * 1.2 - 3.2)} ${f1(hy - 1.2)}h6.4v-2.4h-6.4z`, fill: '#0f1122' }, g);
-      brows += `M${f1(hx + ox + facing * 1.2 - 2.6)} ${f1(hy - 3.6 + (ox * facing > 0 ? 0.9 : 0))}l5.2 ${ox * facing > 0 ? -0.9 : 0.9}`;
+      el('path', { d: `M${f1(ex - 3.4)} ${f1(hy - 1.3)}h6.8v-2.2h-6.8z`, fill: '#0f1122' }, g);
+      brows += `M${f1(ex - 2.7)} ${f1(hy - 3.8 + (ox * facing > 0 ? 0.9 : 0))}l5.4 ${ox * facing > 0 ? -0.9 : 0.9}`;
     }
-    el('path', { d: brows, stroke: '#fff8d6', 'stroke-width': 0.9, 'stroke-linecap': 'round', fill: 'none' }, g);
+    el('path', { d: brows, stroke: '#fffdf2', 'stroke-width': 1.1, 'stroke-linecap': 'round', fill: 'none' }, g);
+  };
+  for (const c of crowd) {
+    const facing = c.x < cx ? 1 : -1;
+    const t = trader(c.look, c.x, c.y, s, { pose: 'stand', facing, mood: 0, seedN: 50 + Math.round(c.x), cls: 'shade' });
+    eyes(t, facing);
   }
-  const T = trader(LIAR, cx, laneY, liarS, { pose: OFFER_HIDE, facing: 1, mood: 2, seedN: 77 });
+  // the trader being dealt with: reaching for the coin, eyes on it, blind to the hand behind the liar's back
+  const P = trader(CROWD[3], px, laneY, ps, { pose: { ...OFFER, rA1: 62, rA2: 30 }, facing: -1, mood: 0, seedN: 404, cls: 'shade' });
+  eyes(P, -1);
+  // the liar: back arm swung well behind, so the crossed fingers sit against the dark
+  const T = trader(LIAR, cx, laneY, liarS, { pose: { ...OFFER_HIDE, lA1: -46, lA2: 40, lean: -2 }, facing: 1, mood: 2, seedN: 77 });
   grin(T);
   const [rx, ry] = T.at('rh');
-  goodAt('coins', rx + liarS * 7, ry - liarS * 1, liarS * 18);
-  hiddenHand(T, 0.8);
-  const opts = { ink: PAPER_HI, halo: '#151a33', shadow: RED, ringColor: '#ff6b5b', numColor: '#ff6b5b' };
+  goodAt('coins', coinX, ry - liarS * 1, liarS * 18);
+  hiddenHand(T, 1.05, svg, { rim: '#ffb347', chunky: true });
+  const opts = { ink: PAPER_HI, halo: '#151a33', shadow: RED, ringColor: '#e2412f', numColor: PAPER_HI, disc: true };
   if (wide) title(W * 0.55, H * 0.17, H * 0.155, { ...opts, lines: 1, rot: -2 });
   else if (square) title(W * 0.53, H * 0.18, H * 0.14, { ...opts, lines: 2, rot: -3 });
   else title(W * 0.53, H * 0.17, H * 0.13, { ...opts, lines: 2, rot: -3 });
+  void rx;
   finish({ vignette: false });
 }
 
