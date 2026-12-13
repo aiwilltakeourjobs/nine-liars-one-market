@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>cover</title>
+<style>
+  @font-face { font-family: 'Patrick Hand'; src: url('../../src/assets/fonts/PatrickHand-Regular.ttf'); }
+  @font-face { font-family: 'Gochi Hand'; src: url('../../src/assets/fonts/GochiHand-Regular.ttf'); }
+    :root { --ink: #23212b; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #f3ead7; }
+  svg { display: block; }
+  .fig-ink { stroke: #23212b; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+  .fig-ink.thin { stroke-width: 2; }
+  .fig-head { fill: #fbf6ea; stroke: #23212b; stroke-width: 3; }
+  .fig-face { stroke: #23212b; stroke-width: 2; stroke-linecap: round; }
+  .fig-prop { stroke: #23212b; stroke-width: 1.6; stroke-linejoin: round; }
+  .shade .fig-ink, .shade .fig-ink.thin { stroke: #0f1122; }
+  .shade .fig-head { fill: #0f1122; stroke: #0f1122; }
+  .shade .fig-prop { fill: #0f1122; stroke: #0f1122; }
+  .shade .fig-face { display: none; }
+  .ink { stroke: #23212b; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  text { font-family: 'Gochi Hand', cursive; }
+</style>
+</head>
+<body>
+<svg id="c" xmlns="http://www.w3.org/2000/svg"></svg>
+<script type="module" src="./cover.js"></script>
+</body>
+</html>
