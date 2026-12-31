@@ -6,6 +6,7 @@
 //   npm run build:all                template: build + check every starter
 //   npm run check [-- phaser]        build + check, no zip
 //   npm run preview [-- phaser]      build, then serve dist/ on 127.0.0.1
+//   npm run build:web                the GitHub Pages version in dist/: no CrazyGames SDK, no ads, no zip
 //
 // Checks run on dist/ (what you actually upload). Fails (exit 1) on absolute
 // paths, external URLs other than the CrazyGames SDK, > 50 MB, > 1500 files,
@@ -20,7 +21,8 @@ import { CONFIG_FILE, ROOT, listStarters, parseArgs, pickStarter, useStarter } f
 const DIST = path.join(ROOT, 'dist');
 const RELEASE = path.join(ROOT, 'release');
 
-const ALLOWED_URL_PREFIXES = ['https://sdk.crazygames.com/'];
+const web = process.argv.includes('--web'); // the GitHub Pages version may not contain the SDK at all
+const ALLOWED_URL_PREFIXES = web ? [] : ['https://sdk.crazygames.com/'];
 
 // Strings inside bundled libraries that look like URLs but are never fetched
 // by the game (XML namespaces, spec references in error messages). Anything
@@ -135,7 +137,7 @@ function check(label) {
   console.log(`[${label}] Largest: ` + biggest.map((f) => `${f.rel} ${fmt(f.size)}`).join(', '));
   for (const w of warnings) console.log(`WARN  ${w}`);
   for (const e of errors) console.log(`FAIL  ${e}`);
-  if (!errors.length) console.log('OK    relative paths only, no external URLs besides the CrazyGames SDK');
+  if (!errors.length) console.log(`OK    relative paths only, no external URLs${web ? ' at all' : ' besides the CrazyGames SDK'}`);
   return errors.length === 0;
 }
 
@@ -159,9 +161,9 @@ async function buildOne(starter) {
   const label = starter || 'game';
   useStarter(starter);
   console.log(`\n=== building ${label} ===`);
-  await build({ configFile: CONFIG_FILE, logLevel: 'warn' });
+  await build({ configFile: CONFIG_FILE, logLevel: 'warn', mode: web ? 'web' : 'production' });
   const ok = check(label);
-  if (ok && !checkOnly && !args.preview) return zip(label);
+  if (ok && !checkOnly && !args.preview && !web) return zip(label);
   return ok;
 }
 
@@ -180,6 +182,8 @@ if (args.preview) {
   const server = await preview({ configFile: CONFIG_FILE });
   console.log('\nServing dist/ (the exact upload):');
   server.printUrls();
+} else if (web) {
+  console.log('\nWeb version ready in dist/. GitHub Pages publishes it when a pull request is merged.');
 } else if (!checkOnly) {
   console.log('\nUpload the zip as an HTML5 game in the CrazyGames Developer Portal.');
 }
