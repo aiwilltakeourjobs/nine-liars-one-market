@@ -1,5 +1,7 @@
 # 9 Liars, 1 Market
 
+**[▶ Play it free in your browser](https://aiwilltakeourjobs.github.io/nine-liars-one-market/)**
+
 A year-long stick-figure trading race for [CrazyGames](https://www.crazygames.com). You and nine rivals with hidden personalities trade through 52 weekly rounds while weather and events move prices, cheating is allowed, and the stall fee keeps rising. Outlast everyone, or be the richest at the end of the year.
 
 - Design: [`docs/DESIGN.md`](docs/DESIGN.md)
@@ -25,3 +27,9 @@ src/cg.js      the CrazyGames SDK v3 wrapper from crazygames-template
 tools/         balance.mjs, sweep.mjs, sim/bots.mjs
 test/          node --test suites
 ```
+
+## Web version
+
+https://aiwilltakeourjobs.github.io/nine-liars-one-market/ is this repo's `main` branch, built with `npm run build:web`: the same game without the CrazyGames SDK, ads or tracking. Progress is saved in the player's own browser.
+
+To update it, merge a pull request to `main`; `.github/workflows/pages.yml` builds and publishes it in a minute or two. To see it first on your own computer: `npm run preview -- --web`.

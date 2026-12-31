@@ -22,7 +22,7 @@ let st = null; // the live game (engine state)
 let demo = null; // a pretend market behind the title screen
 let prog = { v: 1, level: 1, unlocked: 1, wins: {}, best: {}, hints: {}, sound: true };
 let siteMuted = false;
-const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false, modal: null, tagging: null, callMsg: null, sawMarket: false, cheatPick: null };
+const ui = { tab: 'today', qty: {}, calling: null, hints: {}, muted: false, busy: false, screen: 'loading', picked: [], adBusy: false, modal: null, tagging: null, callMsg: null, sawMarket: false, cheatPick: null, noAds: cg.web };
 
 const audio = createAudio();
 let scene = null;
@@ -246,7 +246,7 @@ function retireHints() {
 
 function showBustPrompt() {
   cg.gameplayStop();
-  overlay(Desk.bustPrompt(st, cg.adsAvailable));
+  overlay(Desk.bustPrompt(st, cg.adsAvailable, cg.web));
 }
 
 // ---------------------------------------------------------------------------
@@ -775,6 +775,7 @@ function onClick(e) {
 
 async function rewarded(grant, onFail) {
   if (ui.adBusy) return;
+  if (cg.web) return grant(); // no ads on the web version
   if (!cg.adsAvailable) {
     toast('Ads are not available right now.');
     onFail && onFail();

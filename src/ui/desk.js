@@ -242,7 +242,7 @@ function dawnPage(st, ui) {
     </article>
     ${canTrust ? `<div class="aside-buy">
       <button class="buyf" data-act="shop" data-what="forecast" ${shopWhyNot(st, 'forecast') ? 'disabled' : ''}>Pay the scout ${shopCost(st, 'forecast')}c: make it certain</button>
-      <button class="reward ghost" data-act="trust-forecast">▶ or watch an ad</button>
+      ${ui.noAds ? '' : '<button class="reward ghost" data-act="trust-forecast">▶ or watch an ad</button>'}
     </div>` : ''}
 ` : ''}
     ${notes ? `<article class="card notes"><h3>Seen at dawn</h3><ul>${notes}</ul></article>` : ''}`;
@@ -696,6 +696,7 @@ export function titleScreen(prog, save, tap) {
           <li><span class="hdraw">🏁</span><span>The fee rises all year; can't pay and you're out. Be the last stall standing, or the richest at the end. A top-2 finish unlocks the next level.</span></li>
         </ul>
       </details>
+      <p class="small muted">Fonts: Patrick Hand by Patrick Wagesreiter, Gochi Hand by Juan Pablo del Peral (SIL OFL 1.1)</p>
     </div>`;
 }
 
@@ -774,14 +775,15 @@ function podiumHtml(st) {
     .join('')}</div>`;
 }
 
-export function bustPrompt(st, adOk) {
+/** `noAds`: the web version, where the Moneylender lends on the same terms without an ad. */
+export function bustPrompt(st, adOk, noAds = false) {
   const b = st.pendingBust;
   return `
     <div class="sheet bust-sheet">
       <h2>${b.loanDefault ? "You can't repay the Moneylender" : "You can't pay tonight's fee"}</h2>
       <p>You're ${b.short} coins short${b.loanDefault ? '' : ` of the ${b.fee}-coin fee, even after a fire sale`}.</p>
       <button class="big" data-act="give-up">Close my stall</button>
-      ${b.canLoan && adOk ? `<div class="aside-buy"><p class="small">Or the Moneylender covers you (repay +20% within 8 weeks).</p><button class="reward ghost" data-act="loan">▶ Watch an ad for the loan</button></div>` : `<p class="small muted">${b.loanDefault ? 'The Moneylender takes what is left.' : st.lenderUsed ? 'The Moneylender only lends once a year.' : 'Ads are not available right now, so no loan tonight.'}</p>`}
+      ${b.canLoan && (adOk || noAds) ? `<div class="aside-buy"><p class="small">Or the Moneylender covers you (repay +20% within 8 weeks).</p><button class="reward ghost" data-act="loan">${noAds ? 'Take the loan' : '▶ Watch an ad for the loan'}</button></div>` : `<p class="small muted">${b.loanDefault ? 'The Moneylender takes what is left.' : st.lenderUsed ? 'The Moneylender only lends once a year.' : 'Ads are not available right now, so no loan tonight.'}</p>`}
     </div>`;
 }
 
