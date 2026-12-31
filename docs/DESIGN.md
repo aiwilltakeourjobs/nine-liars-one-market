@@ -268,7 +268,7 @@ Level 1 week 1 is scripted only in who visits: a fair rival first, then the Shar
 
 ## 8. Art direction: ink on paper
 
-Deliberately unlike *Only 1% Reach the Core* and *Tic Tac Toe Till the AI Loses* (Phaser, Kenney UI, Fredoka, cream rounded cards, flat cartoon icons). Here:
+Deliberately unlike our other games (Phaser, Kenney UI, Fredoka, cream rounded cards, flat cartoon icons). Here:
 
 - **Medium:** a trader's notebook. Warm paper `#f3ead7` with faint blue rules and a red margin line on the desk. Everything is drawn in ink `#23212b` with slightly wobbly strokes, plus thin watercolour washes for colour.
 - **Fonts (bundled, SIL OFL):** *Gochi Hand* for headings, stamps and the logo; *Patrick Hand* for UI text and numbers. No rounded bubble fonts.
